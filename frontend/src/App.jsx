@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import axios from "axios";
 import io from "socket.io-client";
 import "./App.css";
@@ -6,8 +6,6 @@ import PatientPanel, { DentalHeroSection } from "./PatientPanel";
 import DoctorPanel from "./DoctorPanel";
 import { NitHeader, NitFooter } from "./components/NitHeader";
 import { BACKEND_URL } from "./config";
-
-const socket = io(BACKEND_URL);
 
 function HealthCentreInfoCards() {
   return (
@@ -61,6 +59,7 @@ function App() {
   const toastTimerRef = useRef(null);
   const [appointments, setAppointments] = useState([]);
   const [doctorStatus, setDoctorStatus] = useState("free");
+  const socketRef = useRef(null);
 
   const showToast = (message, type = "success") => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -70,14 +69,58 @@ function App() {
     }, 3500);
   };
 
+  // ── Restore session from localStorage on mount ──
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+    if (token) {
+      try {
+        // Decode the JWT payload (base64) to get id, role, and exp
+        const payload = JSON.parse(atob(token.split(".")[1]));
+        // Check the token hasn't expired
+        if (payload.exp && payload.exp * 1000 > Date.now()) {
+          setUserId(payload.id);
+          setIsDoctor(payload.role === "doctor");
+          setLoggedIn(true);
+        } else {
+          // Token expired — clean up
+          localStorage.removeItem("token");
+        }
+      } catch {
+        // Malformed token — clean up
+        localStorage.removeItem("token");
+      }
+    }
+  }, []);
+
   // Fetch all appointments and doctor status on mount
   useEffect(() => {
     fetchAppointments();
     fetchDoctorStatus();
   }, []);
 
-  // Listen for real-time appointment and doctor status updates
+  // ── Socket.IO connection (created once, reconnects automatically) ──
   useEffect(() => {
+    const socket = io(BACKEND_URL, {
+      transports: ["websocket", "polling"],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+    });
+    socketRef.current = socket;
+
+    socket.on("connect", () => {
+      console.log("Socket connected:", socket.id);
+    });
+
+    socket.on("disconnect", (reason) => {
+      console.log("Socket disconnected:", reason);
+    });
+
+    socket.on("connect_error", (err) => {
+      console.error("Socket connection error:", err.message);
+    });
+
     socket.on("newAppointment", (appointment) => {
       setAppointments((prev) => {
         if (prev.some((a) => a._id === appointment._id)) return prev;
@@ -102,14 +145,11 @@ function App() {
     });
 
     return () => {
-      socket.off("newAppointment");
-      socket.off("appointmentUpdated");
-      socket.off("appointmentRemoved");
-      socket.off("doctorStatusChanged");
+      socket.disconnect();
     };
   }, []);
 
-  const fetchAppointments = async () => {
+  const fetchAppointments = useCallback(async () => {
     try {
       const res = await axios.get(`${BACKEND_URL}/appointments`);
       setAppointments(res.data);
@@ -118,7 +158,7 @@ function App() {
     } finally {
       setInitialLoading(false);
     }
-  };
+  }, []);
 
   const fetchDoctorStatus = async () => {
     try {

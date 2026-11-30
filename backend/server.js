@@ -24,6 +24,7 @@ const startServer = async () => {
       cors: {
         origin: allowedOrigins,
         methods: ["GET", "POST"],
+        credentials: true,
       },
     });
 
