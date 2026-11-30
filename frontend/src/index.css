@@ -1,0 +1,42 @@
+:root {
+  --nit-crimson: #b31b1b;
+  --nit-crimson-dark: #8e1414;
+  --nit-crimson-light: #fdf2f2;
+  --nit-ink: #1e293b;
+  --nit-muted: #475569;
+  --nit-border: #e2e8f0;
+  --nit-bg: #f5f6f8;
+  --sans: "Inter", "Segoe UI", Roboto, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: var(--sans);
+  background: var(--nit-bg);
+  color: var(--nit-ink);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
