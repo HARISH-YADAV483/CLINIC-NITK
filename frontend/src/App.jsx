@@ -101,11 +101,12 @@ function App() {
   // ── Socket.IO connection (created once, reconnects automatically) ──
   useEffect(() => {
     const socket = io(BACKEND_URL, {
-      transports: ["websocket", "polling"],
+      transports: ["polling", "websocket"],
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,
+      withCredentials: true,
     });
     socketRef.current = socket;
 
