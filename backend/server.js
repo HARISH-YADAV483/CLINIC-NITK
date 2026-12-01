@@ -4,6 +4,7 @@ import { createServer } from "http";
 import { Server } from "socket.io";
 import app, { allowedOrigins } from "./app.js";
 import { expirePastAppointments } from "./controllers/appointmentController.js";
+import { patientmodel } from "./models/patientmodel.js";
 
 const PORT = process.env.PORT || 5004;
 
@@ -13,6 +14,8 @@ const connectDB = async () => {
   }
   await mongoose.connect(process.env.MONGODB_URL);
   console.log("mongodb connected ...");
+  // Drop legacy unique index on patientname if present so patients are checked by contact number
+  await patientmodel.collection.dropIndex("patientname_1").catch(() => {});
 };
 
 const startServer = async () => {

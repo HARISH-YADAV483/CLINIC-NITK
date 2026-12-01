@@ -4,8 +4,14 @@ import io from "socket.io-client";
 import "./App.css";
 import PatientPanel, { DentalHeroSection } from "./PatientPanel";
 import DoctorPanel from "./DoctorPanel";
+import Profile from "./components/Profile";
 import { NitHeader, NitFooter } from "./components/NitHeader";
 import { BACKEND_URL } from "./config";
+import { isValidDobDdmmyyyy } from "./utils/dob";
+import {
+  DEFAULT_DOCTOR_STATUS_INFO,
+  normalizeDoctorStatusInfo,
+} from "./utils/doctorStatus";
 
 function HealthCentreInfoCards() {
   return (
@@ -13,19 +19,19 @@ function HealthCentreInfoCards() {
       <div className="nit-info-card">
         <h3> Dental Wing — Dr. Richa Passi</h3>
         <ul>
-          <li>Consultant Dental Surgeon (BDS), Institute Health Centre</li>
-          <li>Routine Oral Check-ups, Scaling &amp; Preventive Care</li>
-          <li>Root Canal, Restorations &amp; Emergency Dental Relief</li>
-          <li>30-minute dedicated appointment slots</li>
+          <li> Dental Surgeon (BDS), Institute Health Centre</li>
+          <li>Routine Dental Check-ups, Scaling &amp; Preventive Care</li>
+          <li>Root Canal,  All type of Restorations &amp; Emergency Dental Relief</li>
+          <li>Crown and Bridge</li>
         </ul>
       </div>
       <div className="nit-info-card">
         <h3> Health Centre OPD Timings</h3>
         <ul>
-          <li>Monday – Friday: 9:00 AM – 1:00 PM</li>
-          <li>Saturday &amp; Sunday: Closed (No Bookings)</li>
+          <li>Monday – Saturday: 9:00 AM – 1:00 PM</li>
+          <li>  Sunday: Closed (No Bookings)</li>
           <li>24x7 Medical Emergency &amp; Ambulance Support</li>
-          <li>Desk Helpline: +01744-233208</li>
+          <li>Desk Helpline: +91-94678-44800</li>
         </ul>
       </div>
       <div className="nit-info-card" id="guidelines">
@@ -44,13 +50,16 @@ function HealthCentreInfoCards() {
 function App() {
   const [lang, setLang] = useState("en");
   const [showLoginPage, setShowLoginPage] = useState(false);
+  const [showProfilePage, setShowProfilePage] = useState(false);
   const [isDoctor, setIsDoctor] = useState(false);
   const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
   const [contact, setContact] = useState("");
+  const [dob, setDob] = useState("");
   const [rollnumber, setRollnumber] = useState("");
   const [loggedIn, setLoggedIn] = useState(false);
   const [userId, setUserId] = useState(null);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [logoutCount, setLogoutCount] = useState(0);
   const [isRegister, setIsRegister] = useState(false);
   const [error, setError] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
@@ -58,7 +67,10 @@ function App() {
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
   const [appointments, setAppointments] = useState([]);
-  const [doctorStatus, setDoctorStatus] = useState("free");
+  const [doctorStatus, setDoctorStatus] = useState(() => ({
+    ...DEFAULT_DOCTOR_STATUS_INFO,
+  }));
+  const [pendingBooking, setPendingBooking] = useState(null);
   const socketRef = useRef(null);
 
   const showToast = (message, type = "success") => {
@@ -81,6 +93,22 @@ function App() {
           setUserId(payload.id);
           setIsDoctor(payload.role === "doctor");
           setLoggedIn(true);
+          axios
+            .get(`${BACKEND_URL}/auth/me`, {
+              headers: { Authorization: `Bearer ${token}` },
+            })
+            .then((res) => {
+              setCurrentUser(res.data);
+            })
+            .catch((err) => {
+              if (err.response?.status === 401 || err.response?.status === 404) {
+                localStorage.removeItem("token");
+                setLoggedIn(false);
+                setUserId(null);
+                setIsDoctor(false);
+                setCurrentUser(null);
+              }
+            });
         } else {
           // Token expired — clean up
           localStorage.removeItem("token");
@@ -112,6 +140,7 @@ function App() {
 
     socket.on("connect", () => {
       console.log("Socket connected:", socket.id);
+      fetchDoctorStatus();
     });
 
     socket.on("disconnect", (reason) => {
@@ -141,8 +170,8 @@ function App() {
       setAppointments((prev) => prev.filter((a) => a._id !== id));
     });
 
-    socket.on("doctorStatusChanged", ({ status }) => {
-      setDoctorStatus(status);
+    socket.on("doctorStatusChanged", (payload) => {
+      setDoctorStatus(normalizeDoctorStatusInfo(payload));
     });
 
     return () => {
@@ -164,7 +193,7 @@ function App() {
   const fetchDoctorStatus = async () => {
     try {
       const res = await axios.get(`${BACKEND_URL}/auth/doctor-status`);
-      setDoctorStatus(res.data.status);
+      setDoctorStatus(normalizeDoctorStatusInfo(res.data));
     } catch (err) {
       console.error("Failed to fetch doctor status", err);
     }
@@ -173,18 +202,42 @@ function App() {
   const handleLogin = async () => {
     try {
       setError("");
+      const trimmedContact = contact.trim();
+      const trimmedDob = dob.trim();
+      if (!trimmedContact || !trimmedDob) {
+        setError("Contact number and DOB (DDMMYYYY) are required");
+        return;
+      }
+      if (!/^\d+$/.test(trimmedContact)) {
+        setError("Contact number must contain digits only");
+        return;
+      }
+      if (!isValidDobDdmmyyyy(trimmedDob)) {
+        setError("Please enter a valid DOB in DDMMYYYY format");
+        return;
+      }
+
       setAuthLoading(true);
       const res = await axios.post(`${BACKEND_URL}/auth/login`, {
-        username,
-        password,
+        contact: Number(trimmedContact),
+        dob: trimmedDob,
       });
       localStorage.setItem("token", res.data.token);
       setUserId(res.data.userId);
+      setCurrentUser({
+        userId: res.data.userId,
+        username: res.data.username,
+        role: res.data.role,
+        contact: res.data.contact,
+        dob: res.data.dob,
+        rollnumber: res.data.rollnumber,
+      });
       if (res.data.role === "doctor") {
         setIsDoctor(true);
       }
       setLoggedIn(true);
       setShowLoginPage(false);
+      setShowProfilePage(false);
       showToast("Logged in successfully! Welcome to NIT KKR Health Centre.", "success");
     } catch (err) {
       setError(err.response?.data?.message || "Login failed");
@@ -196,15 +249,37 @@ function App() {
   const handleRegister = async () => {
     try {
       setError("");
+      const trimmedUsername = username.trim();
+      const trimmedContact = contact.trim();
+      const trimmedDob = dob.trim();
+      const trimmedRoll = rollnumber.trim();
+
+      if (!trimmedUsername) {
+        setError("Username is required");
+        return;
+      }
+      if (!trimmedContact || !/^\d+$/.test(trimmedContact)) {
+        setError("Valid numeric contact number is required");
+        return;
+      }
+      if (!isValidDobDdmmyyyy(trimmedDob)) {
+        setError("Please enter a valid DOB in DDMMYYYY format");
+        return;
+      }
+      if (trimmedRoll && !/^\d+$/.test(trimmedRoll)) {
+        setError("Roll number must contain digits only");
+        return;
+      }
+
       setAuthLoading(true);
       await axios.post(`${BACKEND_URL}/auth/register`, {
-        username,
-        password,
-        contact: Number(contact),
-        rollnumber: rollnumber ? Number(rollnumber) : undefined,
+        username: trimmedUsername,
+        contact: Number(trimmedContact),
+        dob: trimmedDob,
+        rollnumber: trimmedRoll ? Number(trimmedRoll) : undefined,
       });
       setIsRegister(false);
-      setError("Registered! Please login.");
+      setError("Registered! Please login with your contact number and DOB.");
       showToast("Registered successfully! Please login.", "success");
     } catch (err) {
       setError(err.response?.data?.message || "Registration failed");
@@ -213,25 +288,86 @@ function App() {
     }
   };
 
+  const handleAuthSuccess = (authData) => {
+    if (authData?.token) {
+      localStorage.setItem("token", authData.token);
+    }
+    setUserId(authData.userId);
+    setCurrentUser({
+      userId: authData.userId,
+      username: authData.username,
+      role: authData.role,
+      contact: authData.contact,
+      dob: authData.dob,
+      rollnumber: authData.rollnumber,
+    });
+    setIsDoctor(authData.role === "doctor");
+    setLoggedIn(true);
+  };
+
   const handleLogout = () => {
     localStorage.removeItem("token");
     setLoggedIn(false);
     setUserId(null);
+    setCurrentUser(null);
+    setLogoutCount((c) => c + 1);
     setIsDoctor(false);
     setUsername("");
-    setPassword("");
+    setContact("");
+    setDob("");
+    setRollnumber("");
+    setPendingBooking(null);
     setShowLoginPage(false);
+    setShowProfilePage(false);
     showToast("Logged out successfully!", "success");
   };
 
   const openLoginPage = () => {
     setError("");
+    setIsRegister(false);
+    setPendingBooking(null);
+    setShowProfilePage(false);
     setShowLoginPage(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const openProfilePage = () => {
+    if (!loggedIn) {
+      openLoginPage();
+      return;
+    }
+    setError("");
+    setShowLoginPage(false);
+    setShowProfilePage(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleRedirectToLogin = ({
+    contact: prefillContact = "",
+    message = "",
+    pendingBooking: bookingSlot = null,
+  } = {}) => {
+    setIsRegister(false);
+    setContact(prefillContact);
+    setDob("");
+    setError(message);
+    setPendingBooking(bookingSlot);
+    setShowLoginPage(true);
+    if (message) {
+      showToast(message, "error");
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const clearPendingBooking = useCallback(() => {
+    setPendingBooking(null);
+  }, []);
+
   const goHome = () => {
     setShowLoginPage(false);
+    setShowProfilePage(false);
+    setError("");
+    setPendingBooking(null);
   };
 
   return (
@@ -260,8 +396,10 @@ function App() {
         onToggleLang={setLang}
         loggedIn={loggedIn}
         isDoctor={isDoctor}
+        showProfile={showProfilePage}
         onLogout={handleLogout}
         onOpenLogin={openLoginPage}
+        onOpenProfile={openProfilePage}
         onGoHome={goHome}
       />
 
@@ -282,26 +420,21 @@ function App() {
                 <p className="auth-subtitle">
                   {isRegister
                     ? "Register with your NIT KKR details to book dental OPD slots."
-                    : "Students, staff, and doctors can sign in below."}
+                    : "Students, staff, and doctors can sign in with contact number & DOB (DDMMYYYY)."}
                 </p>
-                <input
-                  type="text"
-                  placeholder="Username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  disabled={authLoading}
-                />
-                <input
-                  type="password"
-                  placeholder="Password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  disabled={authLoading}
-                />
-                {isRegister && (
+
+                {isRegister ? (
                   <>
                     <input
                       type="text"
+                      placeholder="Patient Name / Username"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      disabled={authLoading}
+                    />
+                    <input
+                      type="text"
+                      inputMode="numeric"
                       placeholder="Contact number"
                       value={contact}
                       onChange={(e) => setContact(e.target.value)}
@@ -309,9 +442,39 @@ function App() {
                     />
                     <input
                       type="text"
+                      inputMode="numeric"
+                      maxLength={8}
+                      placeholder="DOB (DDMMYYYY)"
+                      value={dob}
+                      onChange={(e) => setDob(e.target.value)}
+                      disabled={authLoading}
+                    />
+                    <input
+                      type="text"
+                      inputMode="numeric"
                       placeholder="Roll number (optional)"
                       value={rollnumber}
                       onChange={(e) => setRollnumber(e.target.value)}
+                      disabled={authLoading}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Contact number"
+                      value={contact}
+                      onChange={(e) => setContact(e.target.value)}
+                      disabled={authLoading}
+                    />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={8}
+                      placeholder="DOB (DDMMYYYY)"
+                      value={dob}
+                      onChange={(e) => setDob(e.target.value)}
                       disabled={authLoading}
                     />
                   </>
@@ -339,7 +502,10 @@ function App() {
                     </button>
                     <button
                       className="btn btn-secondary"
-                      onClick={() => setIsRegister(false)}
+                      onClick={() => {
+                        setError("");
+                        setIsRegister(false);
+                      }}
                       disabled={authLoading}
                     >
                       Back to Login
@@ -363,7 +529,10 @@ function App() {
                     </button>
                     <button
                       className="btn btn-secondary"
-                      onClick={() => setIsRegister(true)}
+                      onClick={() => {
+                        setError("");
+                        setIsRegister(true);
+                      }}
                       disabled={authLoading}
                     >
                       Register
@@ -371,6 +540,22 @@ function App() {
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+        </main>
+      ) : loggedIn && showProfilePage ? (
+        <main className="nit-main-section">
+          <div className="nit-container">
+            <div className="nit-portal-grid single-col">
+              <Profile
+                currentUser={currentUser}
+                currentUserId={userId}
+                appointments={appointments}
+                onBack={goHome}
+                onUserUpdated={setCurrentUser}
+                onAppointmentUpdated={fetchAppointments}
+                onNotify={showToast}
+              />
             </div>
           </div>
         </main>
@@ -393,13 +578,19 @@ function App() {
               ) : (
                 <div className="nit-portal-grid single-col">
                   <PatientPanel
+                    key={logoutCount}
                     appointments={appointments}
                     doctorStatus={doctorStatus}
                     currentUserId={userId}
+                    currentUser={currentUser}
                     loggedIn={loggedIn}
                     initialLoading={initialLoading}
+                    pendingBooking={pendingBooking}
+                    onClearPendingBooking={clearPendingBooking}
+                    onRedirectToLogin={handleRedirectToLogin}
                     onAppointmentAdded={fetchAppointments}
-                    onOpenLogin={openLoginPage}
+                    onAuthSuccess={handleAuthSuccess}
+                    onUserUpdated={setCurrentUser}
                     onNotify={showToast}
                   />
                   <HealthCentreInfoCards />

@@ -1,13 +1,34 @@
 import { useState, useEffect } from "react";
 import axios from "axios";
 import { BACKEND_URL } from "./config";
+import { isValidDobDdmmyyyy, formatDobDisplay } from "./utils/dob";
+import {
+  formatDoctorStatusBannerText,
+  getEstimatedBusyTimeText,
+  normalizeDoctorStatusInfo,
+} from "./utils/doctorStatus";
 
-const getTodayDateString = () => {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
+const formatDateInputValue = (date) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+};
+
+const getTodayDateString = () => formatDateInputValue(new Date());
+
+const getDefaultBookingDateString = () => {
+  const candidate = new Date();
+  const currentMinutes = candidate.getHours() * 60 + candidate.getMinutes();
+
+  // Latest 30-min OPD slot starts at 12:30 PM; advance to next open day if past cutoff or Sunday
+  if (candidate.getDay() === 0 || currentMinutes >= 12 * 60 + 30) {
+    candidate.setDate(candidate.getDate() + 1);
+  }
+  while (candidate.getDay() === 0) {
+    candidate.setDate(candidate.getDate() + 1);
+  }
+  return formatDateInputValue(candidate);
 };
 
 export function DentalHeroSection({ lang = "en" }) {
@@ -31,27 +52,66 @@ function PatientPanel({
   appointments,
   doctorStatus = "free",
   currentUserId,
+  currentUser = null,
   loggedIn,
   initialLoading = false,
+  pendingBooking = null,
+  onClearPendingBooking,
+  onRedirectToLogin,
   onAppointmentAdded,
-  onOpenLogin,
+  onAuthSuccess,
+  onUserUpdated,
   onNotify,
 }) {
-  const [selectedDate, setSelectedDate] = useState(getTodayDateString);
-  const [selectedTime, setSelectedTime] = useState("");
+  const hasRestoredPending = Boolean(loggedIn && pendingBooking && currentUser);
+  const [selectedDate, setSelectedDate] = useState(() =>
+    hasRestoredPending && pendingBooking.selectedDate
+      ? pendingBooking.selectedDate
+      : getDefaultBookingDateString()
+  );
+  const [selectedTime, setSelectedTime] = useState(() =>
+    hasRestoredPending && pendingBooking.selectedTime ? pendingBooking.selectedTime : ""
+  );
+  const [bookingStep, setBookingStep] = useState(() =>
+    hasRestoredPending ? "confirm" : "select"
+  ); // "select" | "details" | "confirm"
+  const [detailsMode, setDetailsMode] = useState("register"); // "register" | "login"
+  const [patientUsername, setPatientUsername] = useState(() =>
+    hasRestoredPending ? currentUser?.username || "" : ""
+  );
+  const [patientContact, setPatientContact] = useState(() =>
+    hasRestoredPending && currentUser?.contact !== undefined && currentUser?.contact !== null
+      ? String(currentUser.contact)
+      : ""
+  );
+  const [patientDob, setPatientDob] = useState(() =>
+    hasRestoredPending ? currentUser?.dob || "" : ""
+  );
+  const [patientRollnumber, setPatientRollnumber] = useState(() =>
+    hasRestoredPending &&
+    currentUser?.rollnumber !== undefined &&
+    currentUser?.rollnumber !== null
+      ? String(currentUser.rollnumber)
+      : ""
+  );
+  const [isEditingTimings, setIsEditingTimings] = useState(false);
+  const [isEditingDetails, setIsEditingDetails] = useState(false);
+  const [isSavingDetails, setIsSavingDetails] = useState(false);
   const [formError, setFormError] = useState("");
   const [formSuccess, setFormSuccess] = useState("");
   const [actionError, setActionError] = useState("");
   const [isBooking, setIsBooking] = useState(false);
   const [busyAptId, setBusyAptId] = useState(null);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
+  const doctorStatusInfo = normalizeDoctorStatusInfo(doctorStatus);
 
   useEffect(() => {
+    const intervalMs = doctorStatusInfo.status === "busy" ? 1000 : 15000;
     const timer = setInterval(() => {
       setCurrentTime(Date.now());
-    }, 15000);
+    }, intervalMs);
     return () => clearInterval(timer);
-  }, []);
+  }, [doctorStatusInfo.status, doctorStatusInfo.busyUntil]);
 
   const formatShortTime = (dateStr) => {
     return new Date(dateStr).toLocaleTimeString("en-IN", {
@@ -78,14 +138,22 @@ function PatientPanel({
     return aptDate === selectedDate;
   });
 
-  // Check if chosen date/time is within clinic hours (Mon–Fri, 9:00 AM – 1:00 PM) and does not overlap booked slots
+  // Check if chosen date/time is within clinic hours (Mon–Sat, 9:00 AM – 1:00 PM) and does not overlap booked slots
   const getTimeValidationError = () => {
     if (!selectedDate) return "";
     const [year, month, day] = selectedDate.split("-").map(Number);
     const selectedDay = new Date(year, month - 1, day).getDay();
 
-    if (selectedDay === 0 || selectedDay === 6) {
-      return "Clinic is closed on Saturday and Sunday. Please select a weekday (Monday – Friday).";
+    if (selectedDay === 0) {
+      return "Clinic is closed on Sunday. Please select a day between Monday and Saturday.";
+    }
+
+    const nowDate = new Date(currentTime);
+    if (
+      selectedDate === formatDateInputValue(nowDate) &&
+      nowDate.getHours() * 60 + nowDate.getMinutes() > 12 * 60 + 30
+    ) {
+      return "OPD booking hours for today (9:00 AM – 1:00 PM) have ended. Please select a future date.";
     }
 
     if (!selectedTime) return "";
@@ -99,6 +167,10 @@ function PatientPanel({
 
     const chosenStart = new Date(year, month - 1, day, hour, minute, 0, 0);
     const chosenEnd = new Date(chosenStart.getTime() + 30 * 60 * 1000);
+
+    if (chosenStart.getTime() < currentTime) {
+      return "This time slot has already passed. Please select a future date or time.";
+    }
 
     const conflict = bookedOnDate.find((apt) => {
       const aptStart = new Date(apt.appointmentStart);
@@ -117,7 +189,69 @@ function PatientPanel({
 
   const timeValidationError = getTimeValidationError();
 
-  const handleBookAppointment = async (e) => {
+  const syncDetailsFromUser = (user) => {
+    setPatientUsername(user?.username || "");
+    setPatientContact(
+      user?.contact !== undefined && user?.contact !== null ? String(user.contact) : ""
+    );
+    setPatientDob(user?.dob || "");
+    setPatientRollnumber(
+      user?.rollnumber !== undefined && user?.rollnumber !== null ? String(user.rollnumber) : ""
+    );
+  };
+
+  useEffect(() => {
+    if (hasRestoredPending && onClearPendingBooking) {
+      onClearPendingBooking();
+    }
+  }, [hasRestoredPending, onClearPendingBooking]);
+
+  const validatePatientDetails = () => {
+    if (!patientUsername.trim()) {
+      return "Patient name is required";
+    }
+    const trimmedContact = patientContact.trim();
+    if (!trimmedContact) {
+      return "Contact number is required";
+    }
+    if (!/^\d+$/.test(trimmedContact)) {
+      return "Contact number must contain digits only";
+    }
+    const trimmedDob = patientDob.trim();
+    if (!trimmedDob) {
+      return "DOB (DDMMYYYY) is required";
+    }
+    if (!isValidDobDdmmyyyy(trimmedDob)) {
+      return "Please enter a valid DOB in DDMMYYYY format";
+    }
+    const trimmedRoll = patientRollnumber.trim();
+    if (trimmedRoll && !/^\d+$/.test(trimmedRoll)) {
+      return "Roll number must contain digits only";
+    }
+    return "";
+  };
+
+  const getSelectedSlotWindow = () => {
+    if (!selectedDate || !selectedTime) return null;
+    const [year, month, day] = selectedDate.split("-").map(Number);
+    const [hour, minute] = selectedTime.split(":").map(Number);
+    const startDate = new Date(year, month - 1, day, hour, minute, 0, 0);
+    const endDate = new Date(startDate.getTime() + 30 * 60 * 1000);
+    return {
+      startDate,
+      endDate,
+      formattedDate: startDate.toLocaleDateString("en-IN", {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }),
+      formattedStart: formatShortTime(startDate),
+      formattedEnd: formatShortTime(endDate),
+    };
+  };
+
+  const handleProceedFromSelect = async (e) => {
     e.preventDefault();
     setFormError("");
     setFormSuccess("");
@@ -132,20 +266,243 @@ function PatientPanel({
       return;
     }
 
+    if (loggedIn) {
+      if (currentUser) {
+        syncDetailsFromUser(currentUser);
+        setIsEditingTimings(false);
+        setIsEditingDetails(false);
+        setBookingStep("confirm");
+        return;
+      }
+
+      try {
+        setIsSavingDetails(true);
+        const token = localStorage.getItem("token");
+        const res = await axios.get(`${BACKEND_URL}/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (onUserUpdated) onUserUpdated(res.data);
+        syncDetailsFromUser(res.data);
+        setIsEditingTimings(false);
+        setIsEditingDetails(false);
+        setBookingStep("confirm");
+      } catch (err) {
+        setFormError(err.response?.data?.message || "Failed to load patient details");
+      } finally {
+        setIsSavingDetails(false);
+      }
+      return;
+    }
+
+    setDetailsMode("register");
+    setBookingStep("details");
+  };
+
+  const verifyExistingContactForBooking = async (contactValue, dobValue) => {
+    const res = await axios.post(`${BACKEND_URL}/auth/check-contact`, {
+      contact: Number(contactValue.trim()),
+      dob: dobValue.trim(),
+    });
+
+    if (res.data?.exists && res.data?.dobMatched) {
+      if (onAuthSuccess) onAuthSuccess(res.data);
+      syncDetailsFromUser(res.data);
+      setIsEditingTimings(false);
+      setIsEditingDetails(false);
+      setBookingStep("confirm");
+      if (onNotify) {
+        onNotify("Account found and logged in! Please confirm your booking.", "success");
+      }
+      return "matched_logged_in";
+    }
+
+    if (res.data?.exists && !res.data?.dobMatched) {
+      const msg =
+        res.data.message ||
+        "An account with this contact number already exists. Please enter your correct DOB to login.";
+      if (onRedirectToLogin) {
+        onRedirectToLogin({
+          contact: contactValue.trim(),
+          message: msg,
+          pendingBooking:
+            selectedDate && selectedTime ? { selectedDate, selectedTime } : null,
+        });
+      } else {
+        setFormError(msg);
+        setDetailsMode("login");
+        setBookingStep("details");
+      }
+      return "mismatch_redirected";
+    }
+
+    return "not_found";
+  };
+
+  const handleDetailsContinue = async (e) => {
+    e.preventDefault();
+    setFormError("");
+
+    if (detailsMode === "register") {
+      const validationMsg = validatePatientDetails();
+      if (validationMsg) {
+        setFormError(validationMsg);
+        return;
+      }
+
+      try {
+        setIsSavingDetails(true);
+        const outcome = await verifyExistingContactForBooking(patientContact, patientDob);
+        if (outcome === "not_found") {
+          setIsEditingTimings(false);
+          setIsEditingDetails(false);
+          setBookingStep("confirm");
+        }
+      } catch (err) {
+        setFormError(err.response?.data?.message || "Failed to verify patient details");
+      } finally {
+        setIsSavingDetails(false);
+      }
+      return;
+    }
+
+    const trimmedContact = patientContact.trim();
+    const trimmedDob = patientDob.trim();
+    if (!trimmedContact || !trimmedDob) {
+      setFormError("Contact number and DOB (DDMMYYYY) are required");
+      return;
+    }
+    if (!/^\d+$/.test(trimmedContact)) {
+      setFormError("Contact number must contain digits only");
+      return;
+    }
+    if (!isValidDobDdmmyyyy(trimmedDob)) {
+      setFormError("Please enter a valid DOB in DDMMYYYY format");
+      return;
+    }
+
+    try {
+      setIsSavingDetails(true);
+      const res = await axios.post(`${BACKEND_URL}/auth/login`, {
+        contact: Number(trimmedContact),
+        dob: trimmedDob,
+      });
+      if (onAuthSuccess) onAuthSuccess(res.data);
+      syncDetailsFromUser(res.data);
+      setIsEditingTimings(false);
+      setIsEditingDetails(false);
+      setBookingStep("confirm");
+      if (onNotify) onNotify("Logged in! Review your booking details to confirm.", "success");
+    } catch (err) {
+      setFormError(err.response?.data?.message || "Login failed");
+    } finally {
+      setIsSavingDetails(false);
+    }
+  };
+
+  const handleSaveEditedDetails = async () => {
+    setFormError("");
+    const validationMsg = validatePatientDetails();
+    if (validationMsg) {
+      setFormError(validationMsg);
+      return;
+    }
+
+    if (!loggedIn) {
+      try {
+        setIsSavingDetails(true);
+        const outcome = await verifyExistingContactForBooking(patientContact, patientDob);
+        if (outcome === "not_found") {
+          setIsEditingDetails(false);
+        }
+      } catch (err) {
+        setFormError(err.response?.data?.message || "Failed to verify patient details");
+      } finally {
+        setIsSavingDetails(false);
+      }
+      return;
+    }
+
+    try {
+      setIsSavingDetails(true);
+      const token = localStorage.getItem("token");
+      const res = await axios.patch(
+        `${BACKEND_URL}/auth/me`,
+        {
+          username: patientUsername.trim(),
+          contact: Number(patientContact.trim()),
+          dob: patientDob.trim(),
+          rollnumber: patientRollnumber.trim() ? Number(patientRollnumber.trim()) : "",
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (onUserUpdated) onUserUpdated(res.data);
+      syncDetailsFromUser(res.data);
+      setIsEditingDetails(false);
+      if (onNotify) onNotify("Patient details updated!", "success");
+    } catch (err) {
+      setFormError(err.response?.data?.message || "Failed to update patient details");
+    } finally {
+      setIsSavingDetails(false);
+    }
+  };
+
+  const handleConfirmBooking = async () => {
+    setFormError("");
+    setFormSuccess("");
+
+    if (!selectedDate || !selectedTime) {
+      setFormError("Please select a date and time");
+      return;
+    }
+    if (timeValidationError) {
+      setFormError(timeValidationError);
+      return;
+    }
+
     try {
       setIsBooking(true);
+      let token = localStorage.getItem("token");
+
+      if (!loggedIn) {
+        const validationMsg = validatePatientDetails();
+        if (validationMsg) {
+          setFormError(validationMsg);
+          setIsBooking(false);
+          return;
+        }
+
+        const outcome = await verifyExistingContactForBooking(patientContact, patientDob);
+        if (outcome !== "not_found") {
+          setIsBooking(false);
+          return;
+        }
+
+        const regRes = await axios.post(`${BACKEND_URL}/auth/register`, {
+          username: patientUsername.trim(),
+          contact: Number(patientContact.trim()),
+          dob: patientDob.trim(),
+          rollnumber: patientRollnumber.trim() ? Number(patientRollnumber.trim()) : undefined,
+        });
+
+        token = regRes.data.token;
+        if (onAuthSuccess) onAuthSuccess(regRes.data);
+      }
+
       const [year, month, day] = selectedDate.split("-").map(Number);
       const [hour, minute] = selectedTime.split(":").map(Number);
       const startDate = new Date(year, month - 1, day, hour, minute, 0, 0);
 
-      const token = localStorage.getItem("token");
       await axios.post(
         `${BACKEND_URL}/appointments`,
         { appointmentStart: startDate.toISOString() },
         { headers: { Authorization: `Bearer ${token}` } }
       );
+
       setFormSuccess("Appointment booked successfully!");
       setSelectedTime("");
+      setBookingStep("select");
+      setIsEditingTimings(false);
+      setIsEditingDetails(false);
       if (onNotify) onNotify("Appointment booked successfully!", "success");
       if (onAppointmentAdded) onAppointmentAdded();
     } catch (err) {
@@ -232,25 +589,31 @@ function PatientPanel({
     });
   };
 
-  const statusLabels = {
-    free: "Free — Available right now",
-    busy: "Busy — Currently in a consultation (Estimated waiting time: 30 minutes)",
-    unavailable: "Unavailable — Not available right now",
-  };
+  const estimatedBusyText = getEstimatedBusyTimeText(doctorStatusInfo, currentTime);
 
   return (
     <div className="panel patient-panel" id="appointments-section">
       <div className="panel-header">
-        <h1>🏥 Dental OPD — Dr. Richa Passi</h1>
+        <h1> Dental OPD — Dr. Richa Passi</h1>
       </div>
 
       {/* Doctor Availability Banner */}
-      <div className={`doctor-status-banner status-${doctorStatus}`}>
-        <span className="status-dot" />
-        <span>
-          <strong>Dr. Richa Passi (Dentist) Status:</strong>{" "}
-          {statusLabels[doctorStatus] || doctorStatus}
-        </span>
+      <div className={`doctor-status-banner status-${doctorStatusInfo.status}`}>
+        <div className="doctor-status-main">
+          <span className="status-dot" />
+          <span>
+            <strong>Dr. Richa Passi (Dentist) Status:</strong>{" "}
+            {doctorStatusInfo.status === "busy"
+              ? "Busy — Currently in a consultation"
+              : formatDoctorStatusBannerText(doctorStatusInfo, currentTime)}
+          </span>
+        </div>
+        {estimatedBusyText && (
+          <div className="estimated-busy-box" aria-live="polite">
+            <span className="estimated-busy-label">Estimated Busy Time:</span>{" "}
+            <strong className="estimated-busy-value">{estimatedBusyText}</strong>
+          </div>
+        )}
       </div>
 
       {/* "Are you here?" Arrival Prompt — shown from 5 min before appointment */}
@@ -380,11 +743,12 @@ function PatientPanel({
         </div>
       )}
 
-      {/* Option to Book Appointment — below all appointments */}
+      {/* Option to Book Appointment — always visible, even if not logged in */}
       <div className="card form-card" id="book-appointment">
         <h2>Book an Appointment (Dr. Richa Passi)</h2>
-        {loggedIn ? (
-          <form onSubmit={handleBookAppointment}>
+
+        {bookingStep === "select" && (
+          <form onSubmit={handleProceedFromSelect}>
             <label>
               Select Date
               <input
@@ -395,13 +759,14 @@ function PatientPanel({
                   setSelectedDate(e.target.value);
                   setSelectedTime("");
                   setFormError("");
+                  setFormSuccess("");
                 }}
-                disabled={isBooking}
+                disabled={isBooking || isSavingDetails}
                 required
               />
             </label>
             <label>
-              Preferred Start Time (30 min slot, 9:00 AM – 1:00 PM, Mon–Fri)
+              Preferred Start Time (30 min slot, 9:00 AM – 1:00 PM, Mon–Sat)
               <input
                 type="time"
                 value={selectedTime}
@@ -410,8 +775,9 @@ function PatientPanel({
                 onChange={(e) => {
                   setSelectedTime(e.target.value);
                   setFormError("");
+                  setFormSuccess("");
                 }}
-                disabled={isBooking}
+                disabled={isBooking || isSavingDetails}
                 required
               />
             </label>
@@ -435,30 +801,468 @@ function PatientPanel({
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={isBooking || Boolean(timeValidationError)}
+              disabled={isBooking || isSavingDetails || Boolean(timeValidationError)}
             >
-              {isBooking ? (
+              {isSavingDetails ? (
                 <>
                   <span className="nit-spinner" />
-                  Booking Appointment...
+                  Loading Details...
                 </>
               ) : (
                 "Book Appointment"
               )}
             </button>
           </form>
-        ) : (
-          <div className="book-cta-box">
-            <p className="book-cta-text">
-              Please login with your NIT Kurukshetra patient account to book a 30-minute dental consultation slot with Dr. Richa Passi.
+        )}
+
+        {bookingStep === "details" && !loggedIn && (
+          <form onSubmit={handleDetailsContinue}>
+            {(() => {
+              const slot = getSelectedSlotWindow();
+              return slot ? (
+                <div className="booking-step-summary">
+                  <span>
+                    <strong>Selected Slot:</strong> {slot.formattedDate} ({slot.formattedStart} –{" "}
+                    {slot.formattedEnd})
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setFormError("");
+                      setBookingStep("select");
+                    }}
+                    disabled={isSavingDetails}
+                  >
+                    Change Time
+                  </button>
+                </div>
+              ) : null;
+            })()}
+
+            <div className="booking-mode-tabs">
+              <button
+                type="button"
+                className={`btn btn-sm ${detailsMode === "register" ? "btn-primary" : "btn-secondary"
+                  }`}
+                onClick={() => {
+                  setDetailsMode("register");
+                  setFormError("");
+                }}
+                disabled={isSavingDetails}
+              >
+                Patient Details (New Registration)
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${detailsMode === "login" ? "btn-primary" : "btn-secondary"
+                  }`}
+                onClick={() => {
+                  setDetailsMode("login");
+                  setFormError("");
+                }}
+                disabled={isSavingDetails}
+              >
+                Already Registered? Login
+              </button>
+            </div>
+
+            {detailsMode === "register" ? (
+              <>
+                <label>
+                  Patient Name
+                  <input
+                    type="text"
+                    placeholder="Patient name"
+                    value={patientUsername}
+                    onChange={(e) => {
+                      setPatientUsername(e.target.value);
+                      setFormError("");
+                    }}
+                    disabled={isSavingDetails}
+                    required
+                  />
+                </label>
+                <label>
+                  Contact Number
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="Contact number"
+                    value={patientContact}
+                    onChange={(e) => {
+                      setPatientContact(e.target.value);
+                      setFormError("");
+                    }}
+                    disabled={isSavingDetails}
+                    required
+                  />
+                </label>
+                <label>
+                  Date of Birth (DDMMYYYY)
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={8}
+                    placeholder="DOB (DDMMYYYY)"
+                    value={patientDob}
+                    onChange={(e) => {
+                      setPatientDob(e.target.value);
+                      setFormError("");
+                    }}
+                    disabled={isSavingDetails}
+                    required
+                  />
+                </label>
+                <label>
+                  Roll Number (optional)
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="Roll number (optional)"
+                    value={patientRollnumber}
+                    onChange={(e) => {
+                      setPatientRollnumber(e.target.value);
+                      setFormError("");
+                    }}
+                    disabled={isSavingDetails}
+                  />
+                </label>
+              </>
+            ) : (
+              <>
+                <label>
+                  Contact Number
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="Contact number"
+                    value={patientContact}
+                    onChange={(e) => {
+                      setPatientContact(e.target.value);
+                      setFormError("");
+                    }}
+                    disabled={isSavingDetails}
+                    required
+                  />
+                </label>
+                <label>
+                  Date of Birth (DDMMYYYY)
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={8}
+                    placeholder="DOB (DDMMYYYY)"
+                    value={patientDob}
+                    onChange={(e) => {
+                      setPatientDob(e.target.value);
+                      setFormError("");
+                    }}
+                    disabled={isSavingDetails}
+                    required
+                  />
+                </label>
+              </>
+            )}
+
+            {formError && <p className="error-msg">{formError}</p>}
+
+            <div className="booking-step-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setFormError("");
+                  setBookingStep("select");
+                }}
+                disabled={isSavingDetails}
+              >
+                Back
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={isSavingDetails}>
+                {isSavingDetails ? (
+                  <>
+                    <span className="nit-spinner" />
+                    {detailsMode === "login" ? "Logging in..." : "Continuing..."}
+                  </>
+                ) : detailsMode === "login" ? (
+                  "Login & Review Booking"
+                ) : (
+                  "Review & Confirm Booking"
+                )}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {bookingStep === "confirm" && (
+          <div className="booking-confirm-wrap">
+            <p className="booking-confirm-intro">
+              Please review your booking timings and patient details before confirming.
             </p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={onOpenLogin}
-            >
-              Login to Book Appointment
-            </button>
+
+            <div className="booking-confirm-grid">
+              {/* Booking Timings Card */}
+              <div className="booking-confirm-box">
+                <div className="booking-confirm-header">
+                  <h3>Booking Timings</h3>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setFormError("");
+                      setIsEditingTimings((prev) => !prev);
+                    }}
+                    disabled={isBooking}
+                  >
+                    {isEditingTimings ? "Close" : "Edit Timings"}
+                  </button>
+                </div>
+
+                {!isEditingTimings ? (
+                  (() => {
+                    const slot = getSelectedSlotWindow();
+                    return slot ? (
+                      <div className="booking-confirm-list">
+                        <div>
+                          <strong>Doctor:</strong> Dr. Richa Passi (Dental OPD)
+                        </div>
+                        <div>
+                          <strong>Date:</strong> {slot.formattedDate}
+                        </div>
+                        <div>
+                          <strong>Time Slot:</strong> {slot.formattedStart} – {slot.formattedEnd} (30
+                          min)
+                        </div>
+                      </div>
+                    ) : null;
+                  })()
+                ) : (
+                  <div className="booking-inline-edit">
+                    <label>
+                      Select Date
+                      <input
+                        type="date"
+                        value={selectedDate}
+                        min={getTodayDateString()}
+                        onChange={(e) => {
+                          setSelectedDate(e.target.value);
+                          setSelectedTime("");
+                          setFormError("");
+                        }}
+                        disabled={isBooking}
+                      />
+                    </label>
+                    <label>
+                      Preferred Start Time (9:00 AM – 1:00 PM, Mon–Sat)
+                      <input
+                        type="time"
+                        value={selectedTime}
+                        min="09:00"
+                        max="12:30"
+                        onChange={(e) => {
+                          setSelectedTime(e.target.value);
+                          setFormError("");
+                        }}
+                        disabled={isBooking}
+                      />
+                    </label>
+                    {bookedOnDate.length > 0 && (
+                      <div className="booked-slots-note">
+                        <strong>Already booked on this date:</strong>{" "}
+                        {bookedOnDate
+                          .map(
+                            (apt) =>
+                              `${formatShortTime(apt.appointmentStart)} – ${formatShortTime(
+                                apt.appointmentEnd
+                              )}`
+                          )
+                          .join(", ")}
+                      </div>
+                    )}
+                    {timeValidationError && <p className="error-msg">{timeValidationError}</p>}
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={
+                        isBooking ||
+                        !selectedDate ||
+                        !selectedTime ||
+                        Boolean(timeValidationError)
+                      }
+                      onClick={() => setIsEditingTimings(false)}
+                    >
+                      Save Timings
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Patient Details Card */}
+              <div className="booking-confirm-box">
+                <div className="booking-confirm-header">
+                  <h3>Patient Details</h3>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setFormError("");
+                      if (isEditingDetails && loggedIn && currentUser) {
+                        syncDetailsFromUser(currentUser);
+                      }
+                      setIsEditingDetails((prev) => !prev);
+                    }}
+                    disabled={isBooking || isSavingDetails}
+                  >
+                    {isEditingDetails ? "Cancel Edit" : "Edit Details"}
+                  </button>
+                </div>
+
+                {!isEditingDetails ? (
+                  <div className="booking-confirm-list">
+                    <div>
+                      <strong>Patient Name:</strong> {patientUsername || "—"}
+                    </div>
+                    <div>
+                      <strong>Contact Number:</strong> {patientContact || "—"}
+                    </div>
+                    <div>
+                      <strong>DOB:</strong> {patientDob ? formatDobDisplay(patientDob) : "—"}
+                    </div>
+                    <div>
+                      <strong>Roll Number:</strong> {patientRollnumber || "Not provided"}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="booking-inline-edit">
+                    <label>
+                      Patient Name
+                      <input
+                        type="text"
+                        value={patientUsername}
+                        onChange={(e) => {
+                          setPatientUsername(e.target.value);
+                          setFormError("");
+                        }}
+                        disabled={isSavingDetails || isBooking}
+                      />
+                    </label>
+                    <label>
+                      Contact Number
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={patientContact}
+                        onChange={(e) => {
+                          setPatientContact(e.target.value);
+                          setFormError("");
+                        }}
+                        disabled={isSavingDetails || isBooking}
+                      />
+                    </label>
+                    <label>
+                      DOB (DDMMYYYY)
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={8}
+                        placeholder="DOB (DDMMYYYY)"
+                        value={patientDob}
+                        onChange={(e) => {
+                          setPatientDob(e.target.value);
+                          setFormError("");
+                        }}
+                        disabled={isSavingDetails || isBooking}
+                      />
+                    </label>
+                    <label>
+                      Roll Number (optional)
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={patientRollnumber}
+                        onChange={(e) => {
+                          setPatientRollnumber(e.target.value);
+                          setFormError("");
+                        }}
+                        disabled={isSavingDetails || isBooking}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={isSavingDetails || isBooking}
+                      onClick={handleSaveEditedDetails}
+                    >
+                      {isSavingDetails ? (
+                        <>
+                          <span className="nit-spinner" />
+                          Saving...
+                        </>
+                      ) : (
+                        "Save Details"
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {formError && (
+              <div className="booking-error-row">
+                <p className="error-msg">{formError}</p>
+                {!loggedIn && formError.toLowerCase().includes("exists") && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setFormError("");
+                      setDetailsMode("login");
+                      setBookingStep("details");
+                    }}
+                  >
+                    Login with Existing Account
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="booking-step-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setFormError("");
+                  setIsEditingTimings(false);
+                  setIsEditingDetails(false);
+                  setBookingStep(loggedIn ? "select" : "details");
+                }}
+                disabled={isBooking || isSavingDetails}
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleConfirmBooking}
+                disabled={
+                  isBooking ||
+                  isSavingDetails ||
+                  isEditingTimings ||
+                  isEditingDetails ||
+                  Boolean(timeValidationError)
+                }
+              >
+                {isBooking ? (
+                  <>
+                    <span className="nit-spinner" />
+                    Confirming Booking...
+                  </>
+                ) : (
+                  "Confirm & Book Appointment"
+                )}
+              </button>
+            </div>
           </div>
         )}
       </div>

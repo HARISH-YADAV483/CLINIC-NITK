@@ -4,7 +4,6 @@ const patientschema = new mongoose.Schema({
   patientname: {
     type: String,
     required: true,
-    unique: true,
   },
   role: {
     type: String,
@@ -14,10 +13,19 @@ const patientschema = new mongoose.Schema({
   contact: {
     type: Number,
     required: true,
+    index: true,
+  },
+  dob: {
+    type: String,
+    required: function () {
+      return this.role === "patient";
+    },
   },
   password: {
     type: String,
-    required: true,
+    required: function () {
+      return this.role === "doctor";
+    },
   },
   rollnumber: {
     type: Number,
@@ -26,6 +34,22 @@ const patientschema = new mongoose.Schema({
     type: String,
     enum: ["free", "busy", "unavailable"],
     default: "free",
+  },
+  doctorBusyMinutes: {
+    type: Number,
+    default: null,
+  },
+  doctorBusyUntil: {
+    type: Date,
+    default: null,
+  },
+  doctorUnavailableFrom: {
+    type: String,
+    default: null,
+  },
+  doctorUnavailableTo: {
+    type: String,
+    default: null,
   },
 });
 

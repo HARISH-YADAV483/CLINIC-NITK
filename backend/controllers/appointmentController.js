@@ -22,7 +22,7 @@ export const expirePastAppointments = async (io = null) => {
   if (io) {
     const updatedList = await appoitmentmodel
       .find({ _id: { $in: ids } })
-      .populate("patient", "patientname contact rollnumber");
+      .populate("patient", "patientname contact dob rollnumber");
     for (const updated of updatedList) {
       io.emit("appointmentUpdated", updated);
     }
@@ -42,10 +42,40 @@ export const getAllAppointments = async (req, res) => {
         status: { $nin: ["completed", "cancelled", "expired"] },
         appointmentEnd: { $gt: now },
       })
-      .populate("patient", "patientname contact rollnumber")
+      .populate("patient", "patientname contact dob rollnumber")
       .sort({ appointmentStart: 1 });
     res.json(appointments);
   } catch (error) {
+    res.status(500).json({ message: error.message || "Server error" });
+  }
+};
+
+// GET all appointments (current, completed, cancelled, expired) matching logged-in user's contact number
+export const getMyAppointments = async (req, res) => {
+  try {
+    await expirePastAppointments(req.app.get("io"));
+
+    const user = await patientmodel.findById(req.user.id).select("contact");
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    const matchingPatients = await patientmodel
+      .find({ contact: user.contact })
+      .select("_id");
+    const patientIds = matchingPatients.map((p) => p._id);
+    if (!patientIds.some((id) => id.toString() === req.user.id)) {
+      patientIds.push(req.user.id);
+    }
+
+    const appointments = await appoitmentmodel
+      .find({ patient: { $in: patientIds } })
+      .populate("patient", "patientname contact dob rollnumber")
+      .sort({ appointmentStart: -1 });
+
+    res.json(appointments);
+  } catch (error) {
+    console.error("Get my appointments error:", error);
     res.status(500).json({ message: error.message || "Server error" });
   }
 };
@@ -66,13 +96,13 @@ export const createAppointment = async (req, res) => {
       return res.status(400).json({ message: "Invalid appointmentStart date" });
     }
 
-    // Enforce clinic hours: Monday–Friday, 9:00 AM – 1:00 PM IST (30-min slot)
+    // Enforce clinic hours: Monday–Saturday, 9:00 AM – 1:00 PM IST (30-min slot)
     const istOffsetMs = 5.5 * 60 * 60 * 1000;
     const istStart = new Date(start.getTime() + istOffsetMs);
     const dayOfWeek = istStart.getUTCDay(); // 0 = Sunday, 6 = Saturday
-    if (dayOfWeek === 0 || dayOfWeek === 6) {
+    if (dayOfWeek === 0) {
       return res.status(400).json({
-        message: "Bookings are only available Monday to Friday (closed on Saturday and Sunday)",
+        message: "Bookings are only available Monday to Saturday (closed on Sunday)",
       });
     }
 
@@ -85,6 +115,13 @@ export const createAppointment = async (req, res) => {
     }
 
     const end = new Date(start.getTime() + 30 * 60 * 1000); // +30 minutes
+
+    const now = new Date();
+    if (end <= now || start.getTime() < now.getTime() - 60 * 1000) {
+      return res.status(400).json({
+        message: "Cannot book a time slot in the past. Please choose a future date or time.",
+      });
+    }
 
     // Prevent double-booking overlapping slots
     const overlapping = await appoitmentmodel.findOne({
@@ -117,7 +154,7 @@ export const createAppointment = async (req, res) => {
     const appointment = await appoitmentmodel.create(appointmentData);
     const populated = await appointment.populate(
       "patient",
-      "patientname contact rollnumber"
+      "patientname contact dob rollnumber"
     );
 
     // Emit socket event for real-time updates
@@ -158,7 +195,7 @@ export const updateAppointmentStatus = async (req, res) => {
 
     const updated = await appoitmentmodel
       .findByIdAndUpdate(id, { status }, { new: true })
-      .populate("patient", "patientname contact rollnumber");
+      .populate("patient", "patientname contact dob rollnumber");
 
     const io = req.app.get("io");
     if (io) {
@@ -216,7 +253,7 @@ export const markAppointmentArrived = async (req, res) => {
     await appointment.save();
     const populated = await appointment.populate(
       "patient",
-      "patientname contact rollnumber"
+      "patientname contact dob rollnumber"
     );
 
     const io = req.app.get("io");
@@ -250,7 +287,7 @@ export const deleteAppointment = async (req, res) => {
 
     const updated = await appoitmentmodel
       .findByIdAndUpdate(id, { status: "cancelled" }, { new: true })
-      .populate("patient", "patientname contact rollnumber");
+      .populate("patient", "patientname contact dob rollnumber");
 
     const io = req.app.get("io");
     if (io) {

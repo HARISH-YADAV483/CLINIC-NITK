@@ -2,6 +2,9 @@ import { Router } from "express";
 import {
   login,
   register,
+  checkContactAndDob,
+  getMe,
+  updateMe,
   getDoctorStatus,
   updateDoctorStatus,
 } from "../controllers/authController.js";
@@ -11,6 +14,9 @@ const router = Router();
 
 router.post("/login", login);
 router.post("/register", register);
+router.post("/check-contact", checkContactAndDob);
+router.get("/me", verifyToken, getMe);
+router.patch("/me", verifyToken, updateMe);
 router.get("/doctor-status", getDoctorStatus);
 router.put("/doctor-status", verifyToken, updateDoctorStatus);
 

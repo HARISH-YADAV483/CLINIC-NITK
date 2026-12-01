@@ -18,8 +18,10 @@ export function NitHeader({
   onToggleLang,
   loggedIn = false,
   isDoctor = false,
+  showProfile = false,
   onLogout,
   onOpenLogin,
+  onOpenProfile,
   onGoHome,
 }) {
   return (
@@ -147,8 +149,9 @@ export function NitHeader({
             {loggedIn ? (
               <div className="nit-nav-user">
                 <span className="nit-role-pill">
-                  {isDoctor ? "🩺 Doctor Portal" : "🎓 Patient Portal"}
+                  {isDoctor ? " Doctor Portal" : " Patient Portal"}
                 </span>
+                
                 <button type="button" className="nit-nav-btn" onClick={onLogout}>
                   Logout
                 </button>
@@ -159,10 +162,27 @@ export function NitHeader({
                 className="nit-nav-btn"
                 onClick={onOpenLogin}
               >
-                 Login
+                Login
               </button>
             )}
           </div>
+          {showProfile ? (
+                  <button
+                    type="button"
+                    className="nit-nav-btn nit-nav-btn-outline"
+                    onClick={onGoHome}
+                  >
+                     HOME
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="nit-nav-btn nit-nav-btn-outline"
+                    onClick={onOpenProfile}
+                  >
+                     Profile
+                  </button>
+                )}
         </div>
       </nav>
     </header>
@@ -177,7 +197,7 @@ export function NitFooter() {
           <strong>Institute Health Centre, NIT Kurukshetra</strong> — Kurukshetra-136119, Haryana
         </div>
         <div className="nit-footer-links">
-          <span>Dental OPD: Dr. Richa Passi</span>
+          {/* <span>Dental OPD: Dr. Richa Passi</span> */}
           <span>•</span>
           <span>Helpline: +91 94678-44800</span>
           <span>•</span>

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   getAllAppointments,
+  getMyAppointments,
   createAppointment,
   updateAppointmentStatus,
   markAppointmentArrived,
@@ -13,7 +14,8 @@ const router = Router();
 // Public — anyone can view appointments
 router.get("/", getAllAppointments);
 
-// Protected — must be logged in to create, update, or remove
+// Protected — must be logged in to view own history, create, update, or remove
+router.get("/my", verifyToken, getMyAppointments);
 router.post("/", verifyToken, createAppointment);
 router.patch("/:id/arrived", verifyToken, markAppointmentArrived);
 router.patch("/:id", verifyToken, updateAppointmentStatus);

@@ -11,16 +11,20 @@ const seed = async () => {
 
   const existing = await patientmodel.findOne({ patientname: "doctor" });
   if (existing) {
-    console.log("Doctor user already exists");
+    existing.contact = 1234567890;
+    existing.dob = "01012000";
+    await existing.save();
+    console.log("Doctor user updated (contact: 1234567890, dob: 01012000)");
   } else {
     const hashedPassword = await bcrypt.hash("doctor123", 10);
     await patientmodel.create({
       patientname: "doctor",
       password: hashedPassword,
       role: "doctor",
-      contact: 0,
+      contact: 1234567890,
+      dob: "01012000",
     });
-    console.log("Doctor user created (username: doctor, password: doctor123)");
+    console.log("Doctor user created (contact: 1234567890, dob: 01012000, username: doctor, password: doctor123)");
   }
 
   await mongoose.disconnect();

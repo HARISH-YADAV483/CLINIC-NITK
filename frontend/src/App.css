@@ -267,6 +267,16 @@
   background: #8e1414;
 }
 
+.nit-nav-btn-outline {
+  background: #ffffff;
+  color: #b31b1b;
+  border: 1px solid #b31b1b;
+}
+
+.nit-nav-btn-outline:hover {
+  background: #fef2f2;
+}
+
 /* ---- Official Hero Banner (Matches Screenshot Style) ---- */
 .nit-hero-band {
   position: relative;
@@ -353,12 +363,10 @@
 .nit-hero-overlay {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    90deg,
-    rgba(17, 24, 39, 0.86) 0%,
-    rgba(17, 24, 39, 0.58) 50%,
-    rgba(17, 24, 39, 0.25) 100%
-  );
+  background: linear-gradient(90deg,
+      rgba(17, 24, 39, 0.86) 0%,
+      rgba(17, 24, 39, 0.58) 50%,
+      rgba(17, 24, 39, 0.25) 100%);
   display: flex;
   align-items: center;
   padding: 28px 34px;
@@ -434,9 +442,11 @@
 .nit-hero-status-chip.free .dot {
   background: #16a34a;
 }
+
 .nit-hero-status-chip.busy .dot {
   background: #d97706;
 }
+
 .nit-hero-status-chip.unavailable .dot {
   background: #dc2626;
 }
@@ -501,6 +511,7 @@
   0% {
     transform: translateX(0%);
   }
+
   100% {
     transform: translateX(-50%);
   }
@@ -806,6 +817,7 @@ select:focus {
     opacity: 0;
     transform: translateY(-14px) scale(0.97);
   }
+
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
@@ -888,7 +900,12 @@ select:focus {
 
 .appointment-card.status-cancelled {
   border-left-color: #dc2626;
-  opacity: 0.7;
+  opacity: 0.78;
+}
+
+.appointment-card.status-expired {
+  border-left-color: #94a3b8;
+  opacity: 0.78;
 }
 
 .apt-time {
@@ -936,8 +953,13 @@ select:focus {
 }
 
 .status-badge.cancelled {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.status-badge.expired {
   background: #f1f5f9;
-  color: #64748b;
+  color: #475569;
 }
 
 /* ---- Doctor Status Controls & Banner ---- */
@@ -975,16 +997,117 @@ select:focus {
   border-color: #dc2626;
 }
 
+.status-btn-busy.selected-pending {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #f59e0b;
+  border-style: dashed;
+}
+
+.status-btn-unavailable.selected-pending {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #ef4444;
+  border-style: dashed;
+}
+
+.doctor-current-status-banner {
+  margin-bottom: 14px;
+}
+
+.doctor-countdown-chip {
+  font-weight: 500;
+  opacity: 0.9;
+}
+
+.status-config-panel {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.status-config-busy {
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+
+.status-config-unavailable {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.status-config-fields {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.status-config-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #334155;
+  min-width: 170px;
+  flex: 1 1 180px;
+}
+
+.status-config-submit {
+  height: 40px;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+
+.status-config-hint {
+  margin: 10px 0 0;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
 .doctor-status-banner {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
   padding: 12px 16px;
   border-radius: 4px;
   font-size: 0.92rem;
   margin-bottom: 20px;
   font-weight: 600;
   border: 1px solid transparent;
+}
+
+.doctor-status-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.estimated-busy-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+
+.estimated-busy-label {
+  font-weight: 600;
+}
+
+.estimated-busy-value {
+  font-weight: 800;
+  color: #78350f;
 }
 
 .doctor-status-banner .status-dot {
@@ -1000,6 +1123,7 @@ select:focus {
   border-color: #bbf7d0;
   color: #15803d;
 }
+
 .doctor-status-banner.status-free .status-dot {
   background: #16a34a;
 }
@@ -1009,6 +1133,7 @@ select:focus {
   border-color: #fde68a;
   color: #b45309;
 }
+
 .doctor-status-banner.status-busy .status-dot {
   background: #d97706;
 }
@@ -1018,6 +1143,7 @@ select:focus {
   border-color: #fecaca;
   color: #b91c1c;
 }
+
 .doctor-status-banner.status-unavailable .status-dot {
   background: #dc2626;
 }
@@ -1039,6 +1165,7 @@ select:focus {
   background: #16a34a;
   color: #ffffff;
 }
+
 .btn-success:hover {
   background: #15803d;
 }
@@ -1047,6 +1174,7 @@ select:focus {
   background: #dc2626;
   color: #ffffff;
 }
+
 .btn-danger:hover {
   background: #b91c1c;
 }
@@ -1055,6 +1183,7 @@ select:focus {
   background: #d97706;
   color: #ffffff;
 }
+
 .btn-arrive:hover {
   background: #b45309;
 }
@@ -1156,29 +1285,296 @@ select:focus {
   color: #cbd5e1;
 }
 
+.booking-step-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  padding: 10px 14px;
+  border-radius: 4px;
+  font-size: 0.88rem;
+}
+
+.booking-mode-tabs {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.booking-step-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.booking-confirm-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.booking-confirm-intro {
+  font-size: 0.9rem;
+  color: #475569;
+}
+
+.booking-confirm-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+
+.booking-confirm-box {
+  border: 1px solid #e2e8f0;
+  border-top: 3px solid #b31b1b;
+  border-radius: 4px;
+  padding: 14px 16px;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.booking-confirm-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.booking-confirm-header h3 {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #111827;
+}
+
+.booking-confirm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.88rem;
+  color: #334155;
+}
+
+.booking-inline-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.booking-error-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* ---- Profile Page ---- */
+.profile-panel-header {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.profile-info-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 14px;
+}
+
+.profile-info-item {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.profile-info-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.profile-info-value {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: #111827;
+}
+
+.profile-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.profile-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+}
+
+.profile-edit-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.profile-filter-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.profile-tab-btn {
+  padding: 7px 14px;
+  border-radius: 4px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.profile-tab-btn:hover {
+  background: #f1f5f9;
+}
+
+.profile-tab-btn.active {
+  background: #b31b1b;
+  border-color: #b31b1b;
+  color: #ffffff;
+}
+
+.profile-tab-btn.tab-current.active {
+  background: #d97706;
+  border-color: #d97706;
+  color: #ffffff;
+}
+
+.profile-tab-btn.tab-completed.active {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #ffffff;
+}
+
+.profile-tab-btn.tab-cancelled.active {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
+.profile-tab-btn.tab-expired.active {
+  background: #475569;
+  border-color: #475569;
+  color: #ffffff;
+}
+
+.profile-sections-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.profile-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.profile-section-heading h3 {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #111827;
+}
+
+.profile-count-pill {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.profile-apt-roll {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.profile-apt-patient {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #e2e8f0;
+  font-size: 0.82rem;
+  color: #475569;
+}
+
+.profile-error-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
 /* ---- Responsive ---- */
 @media (max-width: 960px) {
   .nit-portal-grid {
     grid-template-columns: 1fr;
   }
+
   .nit-info-grid {
     grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 680px) {
+  .booking-confirm-grid,
+  .profile-edit-grid {
+    grid-template-columns: 1fr;
+  }
+
   .nit-brand-right {
     display: none;
   }
+
   .nit-eng-title {
     font-size: 1.05rem;
   }
+
   .nit-hero-img {
     height: 300px;
   }
+
   .nit-hero-overlay {
     padding: 20px;
   }
+
   .nit-hero-content h2 {
     font-size: 1.45rem;
   }
