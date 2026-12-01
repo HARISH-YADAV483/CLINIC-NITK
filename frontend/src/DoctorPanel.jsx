@@ -8,6 +8,7 @@ import {
   formatTime12h,
   normalizeDoctorStatusInfo,
 } from "./utils/doctorStatus";
+import SimpleTimePicker from "./components/SimpleTimePicker";
 
 function DoctorPanel({
   appointments,
@@ -279,32 +280,32 @@ function DoctorPanel({
             onSubmit={handleConfirmUnavailable}
           >
             <div className="status-config-fields">
-              <label className="status-config-label">
-                Unavailable From
-                <input
-                  type="time"
+              <div className="status-config-label">
+                <span className="form-field-label">Unavailable From</span>
+                <SimpleTimePicker
+                  idPrefix="unavailable-from"
+                  ariaLabel="Unavailable From"
                   value={unavailableFrom}
-                  onChange={(e) => {
-                    setUnavailableFrom(e.target.value);
+                  onChange={(nextTime) => {
+                    setUnavailableFrom(nextTime);
                     setStatusError("");
                   }}
                   disabled={updatingStatus !== null}
-                  required
                 />
-              </label>
-              <label className="status-config-label">
-                Unavailable To
-                <input
-                  type="time"
+              </div>
+              <div className="status-config-label">
+                <span className="form-field-label">Unavailable To</span>
+                <SimpleTimePicker
+                  idPrefix="unavailable-to"
+                  ariaLabel="Unavailable To"
                   value={unavailableTo}
-                  onChange={(e) => {
-                    setUnavailableTo(e.target.value);
+                  onChange={(nextTime) => {
+                    setUnavailableTo(nextTime);
                     setStatusError("");
                   }}
                   disabled={updatingStatus !== null}
-                  required
                 />
-              </label>
+              </div>
               <button
                 type="submit"
                 className="btn btn-danger btn-sm status-config-submit"

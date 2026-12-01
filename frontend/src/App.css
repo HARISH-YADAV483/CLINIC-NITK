@@ -585,10 +585,17 @@
   gap: 14px;
 }
 
-.form-card label {
+.form-card label,
+.form-field {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.form-field-label {
   font-size: 0.86rem;
   font-weight: 600;
   color: #334155;
@@ -1052,8 +1059,8 @@ select:focus {
   font-size: 0.85rem;
   font-weight: 600;
   color: #334155;
-  min-width: 170px;
-  flex: 1 1 180px;
+  min-width: 245px;
+  flex: 1 1 245px;
 }
 
 .status-config-submit {
@@ -1542,6 +1549,149 @@ select:focus {
   gap: 10px;
 }
 
+/* ---- Simple Digital Clock Picker ---- */
+.simple-clock-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.simple-clock-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #ffffff;
+  transition: border-color 0.2s, box-shadow 0.2s;
+  min-height: 44px;
+}
+
+.simple-clock-picker:focus-within {
+  border-color: #b31b1b;
+  box-shadow: 0 0 0 3px rgba(179, 27, 27, 0.12);
+}
+
+.simple-clock-picker.is-disabled {
+  background: #f8fafc;
+  opacity: 0.7;
+}
+
+.simple-clock-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #b31b1b;
+  flex-shrink: 0;
+}
+
+.simple-clock-digits {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.simple-clock-digits .simple-clock-select {
+  width: auto;
+  min-width: 62px;
+  padding: 6px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  background: #f8fafc;
+  color: #111827;
+  font-size: 0.95rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  cursor: pointer;
+}
+
+.simple-clock-digits .simple-clock-select:focus {
+  border-color: #b31b1b;
+  background: #ffffff;
+  box-shadow: none;
+}
+
+.simple-clock-colon {
+  font-weight: 800;
+  font-size: 1rem;
+  color: #475569;
+  line-height: 1;
+  padding: 0 1px;
+}
+
+.simple-clock-period {
+  display: inline-flex;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  overflow: hidden;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.simple-clock-period-btn {
+  padding: 6px 10px;
+  border: none;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.simple-clock-period-btn + .simple-clock-period-btn {
+  border-left: 1px solid #cbd5e1;
+}
+
+.simple-clock-period-btn.active {
+  background: #b31b1b;
+  color: #ffffff;
+}
+
+.simple-clock-period-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.simple-clock-quick-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.simple-clock-quick-btn {
+  padding: 6px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.simple-clock-quick-btn:hover:not(:disabled) {
+  border-color: #b31b1b;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.simple-clock-quick-btn.active {
+  background: #b31b1b;
+  border-color: #b31b1b;
+  color: #ffffff;
+}
+
+.simple-clock-quick-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* ---- Responsive ---- */
 @media (max-width: 960px) {
   .nit-portal-grid {
@@ -1557,6 +1707,32 @@ select:focus {
   .booking-confirm-grid,
   .profile-edit-grid {
     grid-template-columns: 1fr;
+  }
+
+  .status-config-label {
+    min-width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .simple-clock-picker {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .simple-clock-digits .simple-clock-select {
+    min-width: 56px;
+    padding: 7px 6px;
+    font-size: 0.94rem;
+  }
+
+  .simple-clock-period-btn {
+    padding: 7px 9px;
+    min-height: 34px;
+  }
+
+  .simple-clock-quick-btn {
+    padding: 7px 10px;
+    font-size: 0.82rem;
   }
 
   .nit-brand-right {

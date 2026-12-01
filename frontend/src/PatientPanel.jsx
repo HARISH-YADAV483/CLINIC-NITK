@@ -7,6 +7,18 @@ import {
   getEstimatedBusyTimeText,
   normalizeDoctorStatusInfo,
 } from "./utils/doctorStatus";
+import SimpleTimePicker from "./components/SimpleTimePicker";
+
+const OPD_QUICK_TIME_SLOTS = [
+  "09:00",
+  "09:30",
+  "10:00",
+  "10:30",
+  "11:00",
+  "11:30",
+  "12:00",
+  "12:30",
+];
 
 const formatDateInputValue = (date) => {
   const y = date.getFullYear();
@@ -765,22 +777,25 @@ function PatientPanel({
                 required
               />
             </label>
-            <label>
-              Preferred Start Time (30 min slot, 9:00 AM – 1:00 PM, Mon–Sat)
-              <input
-                type="time"
+            <div className="form-field">
+              <span className="form-field-label">
+                Preferred Start Time (30 min slot, 9:00 AM – 1:00 PM, Mon–Sat)
+              </span>
+              <SimpleTimePicker
+                idPrefix="booking-time"
+                ariaLabel="Preferred Start Time"
                 value={selectedTime}
                 min="09:00"
                 max="12:30"
-                onChange={(e) => {
-                  setSelectedTime(e.target.value);
+                quickTimes={OPD_QUICK_TIME_SLOTS}
+                onChange={(nextTime) => {
+                  setSelectedTime(nextTime);
                   setFormError("");
                   setFormSuccess("");
                 }}
                 disabled={isBooking || isSavingDetails}
-                required
               />
-            </label>
+            </div>
             {bookedOnDate.length > 0 && (
               <div className="booked-slots-note">
                 <strong>Already booked on this date:</strong>{" "}
@@ -1053,20 +1068,24 @@ function PatientPanel({
                         disabled={isBooking}
                       />
                     </label>
-                    <label>
-                      Preferred Start Time (9:00 AM – 1:00 PM, Mon–Sat)
-                      <input
-                        type="time"
+                    <div className="form-field">
+                      <span className="form-field-label">
+                        Preferred Start Time (9:00 AM – 1:00 PM, Mon–Sat)
+                      </span>
+                      <SimpleTimePicker
+                        idPrefix="booking-edit-time"
+                        ariaLabel="Preferred Start Time"
                         value={selectedTime}
                         min="09:00"
                         max="12:30"
-                        onChange={(e) => {
-                          setSelectedTime(e.target.value);
+                        quickTimes={OPD_QUICK_TIME_SLOTS}
+                        onChange={(nextTime) => {
+                          setSelectedTime(nextTime);
                           setFormError("");
                         }}
                         disabled={isBooking}
                       />
-                    </label>
+                    </div>
                     {bookedOnDate.length > 0 && (
                       <div className="booked-slots-note">
                         <strong>Already booked on this date:</strong>{" "}
