@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import axios from "axios";
 import { BACKEND_URL } from "./config";
-import { isValidDobDdmmyyyy, formatDobDisplay } from "./utils/dob";
+import { isValidDobDdmmyyyy, formatDobDisplay, formatDobInput } from "./utils/dob";
 import {
   formatDoctorStatusBannerText,
   formatTime12h,
@@ -241,7 +241,7 @@ function PatientPanel({
       : ""
   );
   const [patientDob, setPatientDob] = useState(() =>
-    hasRestoredPending ? currentUser?.dob || "" : ""
+    hasRestoredPending && currentUser?.dob ? formatDobDisplay(currentUser.dob) : ""
   );
   const [patientRollnumber, setPatientRollnumber] = useState(() =>
     hasRestoredPending &&
@@ -378,7 +378,7 @@ function PatientPanel({
     setPatientContact(
       user?.contact !== undefined && user?.contact !== null ? String(user.contact) : ""
     );
-    setPatientDob(user?.dob || "");
+    setPatientDob(user?.dob ? formatDobDisplay(user.dob) : "");
     setPatientRollnumber(
       user?.rollnumber !== undefined && user?.rollnumber !== null ? String(user.rollnumber) : ""
     );
@@ -403,10 +403,10 @@ function PatientPanel({
     }
     const trimmedDob = patientDob.trim();
     if (!trimmedDob) {
-      return "DOB (DDMMYYYY) is required";
+      return "DOB (DD/MM/YYYY) is required";
     }
     if (!isValidDobDdmmyyyy(trimmedDob)) {
-      return "Please enter a valid DOB in DDMMYYYY format";
+      return "Please enter a valid DOB in DD/MM/YYYY format";
     }
     const trimmedRoll = patientRollnumber.trim();
     if (trimmedRoll && !/^\d+$/.test(trimmedRoll)) {
@@ -572,7 +572,7 @@ function PatientPanel({
     const trimmedContact = patientContact.trim();
     const trimmedDob = patientDob.trim();
     if (!trimmedContact || !trimmedDob) {
-      setFormError("Contact number and DOB (DDMMYYYY) are required");
+      setFormError("Contact number and DOB (DD/MM/YYYY) are required");
       return;
     }
     if (!/^\d+$/.test(trimmedContact)) {
@@ -580,7 +580,7 @@ function PatientPanel({
       return;
     }
     if (!isValidDobDdmmyyyy(trimmedDob)) {
-      setFormError("Please enter a valid DOB in DDMMYYYY format");
+      setFormError("Please enter a valid DOB in DD/MM/YYYY format");
       return;
     }
 
@@ -1147,15 +1147,16 @@ function PatientPanel({
                   />
                 </label>
                 <label>
-                  Date of Birth (DDMMYYYY)
+                  Date of Birth (DD/MM/YYYY)
                   <input
                     type="text"
                     inputMode="numeric"
-                    maxLength={8}
-                    placeholder="DOB (DDMMYYYY)"
+                    maxLength={10}
+                    placeholder="DOB (DD/MM/YYYY)"
                     value={patientDob}
                     onChange={(e) => {
-                      setPatientDob(e.target.value);
+                      const nextVal = e.target.value;
+                      setPatientDob((prev) => formatDobInput(nextVal, prev));
                       setFormError("");
                     }}
                     disabled={isSavingDetails}
@@ -1195,15 +1196,16 @@ function PatientPanel({
                   />
                 </label>
                 <label>
-                  Date of Birth (DDMMYYYY)
+                  Date of Birth (DD/MM/YYYY)
                   <input
                     type="text"
                     inputMode="numeric"
-                    maxLength={8}
-                    placeholder="DOB (DDMMYYYY)"
+                    maxLength={10}
+                    placeholder="DOB (DD/MM/YYYY)"
                     value={patientDob}
                     onChange={(e) => {
-                      setPatientDob(e.target.value);
+                      const nextVal = e.target.value;
+                      setPatientDob((prev) => formatDobInput(nextVal, prev));
                       setFormError("");
                     }}
                     disabled={isSavingDetails}
@@ -1428,15 +1430,16 @@ function PatientPanel({
                       />
                     </label>
                     <label>
-                      DOB (DDMMYYYY)
+                      DOB (DD/MM/YYYY)
                       <input
                         type="text"
                         inputMode="numeric"
-                        maxLength={8}
-                        placeholder="DOB (DDMMYYYY)"
+                        maxLength={10}
+                        placeholder="DOB (DD/MM/YYYY)"
                         value={patientDob}
                         onChange={(e) => {
-                          setPatientDob(e.target.value);
+                          const nextVal = e.target.value;
+                          setPatientDob((prev) => formatDobInput(nextVal, prev));
                           setFormError("");
                         }}
                         disabled={isSavingDetails || isBooking}

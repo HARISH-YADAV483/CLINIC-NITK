@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import axios from "axios";
 import { BACKEND_URL } from "../config";
-import { isValidDobDdmmyyyy, formatDobDisplay } from "../utils/dob";
+import { isValidDobDdmmyyyy, formatDobDisplay, formatDobInput } from "../utils/dob";
 import { normalizeDoctorStatusInfo } from "../utils/doctorStatus";
 import { computeEmergencySchedule } from "../utils/emergencySchedule";
 import EmergencyShiftBanner, { EmergencyShiftNote } from "./EmergencyShiftBanner";
@@ -64,7 +64,7 @@ function Profile({
         ? String(currentUser.contact)
         : ""
     );
-    setEditDob(currentUser?.dob || "");
+    setEditDob(currentUser?.dob ? formatDobDisplay(currentUser.dob) : "");
     setEditRollnumber(
       currentUser?.rollnumber !== undefined && currentUser?.rollnumber !== null
         ? String(currentUser.rollnumber)
@@ -137,7 +137,7 @@ function Profile({
       return;
     }
     if (!isValidDobDdmmyyyy(trimmedDob)) {
-      setProfileError("Please enter a valid DOB in DDMMYYYY format");
+      setProfileError("Please enter a valid DOB in DD/MM/YYYY format");
       return;
     }
     if (trimmedRoll && !/^\d+$/.test(trimmedRoll)) {
@@ -452,14 +452,16 @@ function Profile({
                 />
               </label>
               <label>
-                Date of Birth (DDMMYYYY)
+                Date of Birth (DD/MM/YYYY)
                 <input
                   type="text"
                   inputMode="numeric"
-                  maxLength={8}
+                  maxLength={10}
+                  placeholder="DD/MM/YYYY"
                   value={editDob}
                   onChange={(e) => {
-                    setEditDob(e.target.value);
+                    const nextVal = e.target.value;
+                    setEditDob((prev) => formatDobInput(nextVal, prev));
                     setProfileError("");
                   }}
                   disabled={isSavingProfile}

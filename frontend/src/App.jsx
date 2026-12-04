@@ -7,7 +7,7 @@ import DoctorPanel from "./DoctorPanel";
 import Profile from "./components/Profile";
 import { NitHeader, NitFooter } from "./components/NitHeader";
 import { BACKEND_URL } from "./config";
-import { isValidDobDdmmyyyy } from "./utils/dob";
+import { isValidDobDdmmyyyy, formatDobInput } from "./utils/dob";
 import {
   DEFAULT_DOCTOR_STATUS_INFO,
   normalizeDoctorStatusInfo,
@@ -206,7 +206,7 @@ function App() {
       const trimmedContact = contact.trim();
       const trimmedDob = dob.trim();
       if (!trimmedContact || !trimmedDob) {
-        setError("Contact number and DOB (DDMMYYYY) are required");
+        setError("Contact number and DOB (DD/MM/YYYY) are required");
         return;
       }
       if (!/^\d+$/.test(trimmedContact)) {
@@ -214,7 +214,7 @@ function App() {
         return;
       }
       if (!isValidDobDdmmyyyy(trimmedDob)) {
-        setError("Please enter a valid DOB in DDMMYYYY format");
+        setError("Please enter a valid DOB in DD/MM/YYYY format");
         return;
       }
 
@@ -264,7 +264,7 @@ function App() {
         return;
       }
       if (!isValidDobDdmmyyyy(trimmedDob)) {
-        setError("Please enter a valid DOB in DDMMYYYY format");
+        setError("Please enter a valid DOB in DD/MM/YYYY format");
         return;
       }
       if (trimmedRoll && !/^\d+$/.test(trimmedRoll)) {
@@ -420,7 +420,7 @@ function App() {
                 <p className="auth-subtitle">
                   {isRegister
                     ? "Register with your NIT KKR details to book dental OPD slots."
-                    : "Students, staff, and doctors can sign in with contact number & DOB (DDMMYYYY)."}
+                    : "Students, staff, and doctors can sign in with contact number & DOB (DD/MM/YYYY)."}
                 </p>
 
                 {isRegister ? (
@@ -443,10 +443,13 @@ function App() {
                     <input
                       type="text"
                       inputMode="numeric"
-                      maxLength={8}
-                      placeholder="DOB (DDMMYYYY)"
+                      maxLength={10}
+                      placeholder="DOB (DD/MM/YYYY)"
                       value={dob}
-                      onChange={(e) => setDob(e.target.value)}
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        setDob((prev) => formatDobInput(nextVal, prev));
+                      }}
                       disabled={authLoading}
                     />
                     <input
@@ -471,10 +474,13 @@ function App() {
                     <input
                       type="text"
                       inputMode="numeric"
-                      maxLength={8}
-                      placeholder="DOB (DDMMYYYY)"
+                      maxLength={10}
+                      placeholder="DOB (DD/MM/YYYY)"
                       value={dob}
-                      onChange={(e) => setDob(e.target.value)}
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        setDob((prev) => formatDobInput(nextVal, prev));
+                      }}
                       disabled={authLoading}
                     />
                   </>
