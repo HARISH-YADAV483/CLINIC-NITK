@@ -1,4 +1,6 @@
 export const BUSY_DURATION_OPTIONS = [40, 35, 30, 25, 20, 15, 10];
+export const CLINIC_OPEN_HOUR = 9;
+export const CLINIC_CLOSE_HOUR = 13;
 
 export const DEFAULT_DOCTOR_STATUS_INFO = {
   status: "free",
@@ -49,10 +51,31 @@ export const getRemainingBusyMinutes = (busyUntil, nowMs = Date.now()) => {
 };
 
 /**
+ * Returns true when the given timestamp falls within clinic hours:
+ * Monday to Saturday, 9:00 AM (inclusive) to 1:00 PM (exclusive).
+ */
+export const isClinicOpen = (nowMs = Date.now()) => {
+  const now = new Date(nowMs);
+  const day = now.getDay();
+  if (day === 0) return false;
+  const minutesOfDay = now.getHours() * 60 + now.getMinutes();
+  return minutesOfDay >= CLINIC_OPEN_HOUR * 60 && minutesOfDay < CLINIC_CLOSE_HOUR * 60;
+};
+
+/**
+ * Returns the effective banner status key ("closed" outside clinic hours).
+ */
+export const getEffectiveDoctorStatus = (statusInfo, nowMs = Date.now()) => {
+  if (!isClinicOpen(nowMs)) return "closed";
+  return normalizeDoctorStatusInfo(statusInfo).status;
+};
+
+/**
  * Returns the live estimated busy time string in 5-minute steps (minimum 10 min)
- * for the patient portal, or null if not busy.
+ * for the patient portal, or null if not busy or clinic is closed.
  */
 export const getEstimatedBusyTimeText = (statusInfo, nowMs = Date.now()) => {
+  if (!isClinicOpen(nowMs)) return null;
   const info = normalizeDoctorStatusInfo(statusInfo);
   if (info.status !== "busy") return null;
 
@@ -72,6 +95,10 @@ export const getEstimatedBusyTimeText = (statusInfo, nowMs = Date.now()) => {
  * Builds the live doctor status display message for the patient portal.
  */
 export const formatDoctorStatusBannerText = (statusInfo, nowMs = Date.now()) => {
+  if (!isClinicOpen(nowMs)) {
+    return "Clinic is closed — Open Monday to Saturday, 9:00 AM to 1:00 PM";
+  }
+
   const info = normalizeDoctorStatusInfo(statusInfo);
 
   if (info.status === "free") {

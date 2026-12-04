@@ -14,6 +14,14 @@ const appoitmentschema = new mongoose.Schema(
       type: Date,
       required: true,
     },
+    durationMinutes: {
+      type: Number,
+      default: 10,
+    },
+    isOngoingTreatment: {
+      type: Boolean,
+      default: false,
+    },
     status: {
       type: String,
       enum: ["scheduled", "arrived", "completed", "cancelled", "expired"],

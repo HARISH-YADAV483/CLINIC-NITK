@@ -80,12 +80,23 @@ export const getMyAppointments = async (req, res) => {
   }
 };
 
+const DEFAULT_APPOINTMENT_DURATION = 10;
+const ALLOWED_TREATMENT_DURATIONS = [10, 15, 20, 25, 30, 35, 40, 45];
+
+const formatMinutes12h = (totalMinutes) => {
+  const hour24 = Math.floor(totalMinutes / 60);
+  const minute = totalMinutes % 60;
+  const period = hour24 >= 12 ? "PM" : "AM";
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${hour12}:${String(minute).padStart(2, "0")} ${period}`;
+};
+
 // POST create appointment (auth required)
 export const createAppointment = async (req, res) => {
   try {
     await expirePastAppointments(req.app.get("io"));
 
-    const { patientId, appointmentStart, status } = req.body;
+    const { patientId, appointmentStart, status, isOngoingTreatment, durationMinutes } = req.body;
 
     if (!appointmentStart) {
       return res.status(400).json({ message: "appointmentStart is required" });
@@ -96,7 +107,21 @@ export const createAppointment = async (req, res) => {
       return res.status(400).json({ message: "Invalid appointmentStart date" });
     }
 
-    // Enforce clinic hours: Monday–Saturday, 9:00 AM – 1:00 PM IST (30-min slot)
+    const ongoingTreatment = Boolean(isOngoingTreatment);
+    const effectiveDuration = ongoingTreatment
+      ? Number(durationMinutes)
+      : DEFAULT_APPOINTMENT_DURATION;
+
+    if (
+      ongoingTreatment &&
+      !ALLOWED_TREATMENT_DURATIONS.includes(effectiveDuration)
+    ) {
+      return res.status(400).json({
+        message: `Please select a valid treatment duration (${ALLOWED_TREATMENT_DURATIONS.join(", ")} minutes).`,
+      });
+    }
+
+    // Enforce clinic hours: Monday–Saturday, 9:00 AM – 1:00 PM IST
     const istOffsetMs = 5.5 * 60 * 60 * 1000;
     const istStart = new Date(start.getTime() + istOffsetMs);
     const dayOfWeek = istStart.getUTCDay(); // 0 = Sunday, 6 = Saturday
@@ -107,14 +132,15 @@ export const createAppointment = async (req, res) => {
     }
 
     const startMinutes = istStart.getUTCHours() * 60 + istStart.getUTCMinutes();
-    const endMinutes = startMinutes + 30;
+    const endMinutes = startMinutes + effectiveDuration;
     if (startMinutes < 9 * 60 || endMinutes > 13 * 60) {
+      const latestStart = formatMinutes12h(13 * 60 - effectiveDuration);
       return res.status(400).json({
-        message: "Bookings are only allowed between 9:00 AM and 1:00 PM (latest start time 12:30 PM)",
+        message: `Bookings are only allowed between 9:00 AM and 1:00 PM (latest start time ${latestStart} for a ${effectiveDuration}-minute slot)`,
       });
     }
 
-    const end = new Date(start.getTime() + 30 * 60 * 1000); // +30 minutes
+    const end = new Date(start.getTime() + effectiveDuration * 60 * 1000);
 
     const now = new Date();
     if (end <= now || start.getTime() < now.getTime() - 60 * 1000) {
@@ -136,6 +162,8 @@ export const createAppointment = async (req, res) => {
     const appointmentData = {
       appointmentStart: start,
       appointmentEnd: end,
+      durationMinutes: effectiveDuration,
+      isOngoingTreatment: ongoingTreatment,
       status: status || "scheduled",
     };
 

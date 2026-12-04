@@ -6,6 +6,8 @@ import {
   BUSY_DURATION_OPTIONS,
   formatDoctorStatusBannerText,
   formatTime12h,
+  getEffectiveDoctorStatus,
+  isClinicOpen,
   normalizeDoctorStatusInfo,
 } from "./utils/doctorStatus";
 import SimpleTimePicker from "./components/SimpleTimePicker";
@@ -55,10 +57,10 @@ function DoctorPanel({
   }
 
   useEffect(() => {
-    if (statusInfo.status !== "busy") return undefined;
+    const intervalMs = statusInfo.status === "busy" ? 1000 : 15000;
     const timer = setInterval(() => {
       setNowMs(Date.now());
-    }, 1000);
+    }, intervalMs);
     return () => clearInterval(timer);
   }, [statusInfo.status, statusInfo.busyUntil]);
 
@@ -181,6 +183,8 @@ function DoctorPanel({
       (a, b) => new Date(a.appointmentStart) - new Date(b.appointmentStart)
     );
 
+  const clinicOpen = isClinicOpen(nowMs);
+  const effectiveBannerStatus = getEffectiveDoctorStatus(statusInfo, nowMs);
   const exactCountdown = getExactBusyCountdown();
 
   return (
@@ -193,12 +197,12 @@ function DoctorPanel({
       <div className="card doctor-status-card">
         <h2>My Availability Status</h2>
 
-        <div className={`doctor-status-banner status-${statusInfo.status} doctor-current-status-banner`}>
+        <div className={`doctor-status-banner status-${effectiveBannerStatus} doctor-current-status-banner`}>
           <span className="status-dot" />
           <span>
             <strong>Patient Portal View:</strong>{" "}
             {formatDoctorStatusBannerText(statusInfo, nowMs)}
-            {exactCountdown && statusInfo.status === "busy" && (
+            {clinicOpen && exactCountdown && statusInfo.status === "busy" && (
               <span className="doctor-countdown-chip"> ({exactCountdown} remaining)</span>
             )}
           </span>

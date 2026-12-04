@@ -4,10 +4,23 @@ import { BACKEND_URL } from "./config";
 import { isValidDobDdmmyyyy, formatDobDisplay } from "./utils/dob";
 import {
   formatDoctorStatusBannerText,
+  formatTime12h,
+  getEffectiveDoctorStatus,
   getEstimatedBusyTimeText,
+  isClinicOpen,
   normalizeDoctorStatusInfo,
 } from "./utils/doctorStatus";
 import SimpleTimePicker from "./components/SimpleTimePicker";
+
+const DEFAULT_APPOINTMENT_DURATION = 10;
+const TREATMENT_DURATION_OPTIONS = [10, 15, 20, 25, 30, 35, 40, 45];
+const TREATMENT_DURATION_SUGGESTIONS = [
+  { label: "Check-up / Medicine", durationText: "10 min", suggestedMinutes: 10 },
+  { label: "Filling / Restoration", durationText: "15–20 min", suggestedMinutes: 20 },
+  { label: "Scaling / Cleaning", durationText: "20–30 min", suggestedMinutes: 25 },
+  { label: "RCT (Root Canal)", durationText: "30 min", suggestedMinutes: 30 },
+  { label: "Crown / Extraction", durationText: "30–45 min", suggestedMinutes: 45 },
+];
 
 const OPD_QUICK_TIME_SLOTS = [
   "09:00",
@@ -17,8 +30,16 @@ const OPD_QUICK_TIME_SLOTS = [
   "11:00",
   "11:30",
   "12:00",
-  "12:30",
+ 
 ];
+
+const formatMinutesToTime24 = (totalMinutes) => {
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+};
+
+const getLatestStartMinutes = (durationMinutes) => 13 * 60 - durationMinutes;
 
 const formatDateInputValue = (date) => {
   const y = date.getFullYear();
@@ -33,8 +54,8 @@ const getDefaultBookingDateString = () => {
   const candidate = new Date();
   const currentMinutes = candidate.getHours() * 60 + candidate.getMinutes();
 
-  // Latest 30-min OPD slot starts at 12:30 PM; advance to next open day if past cutoff or Sunday
-  if (candidate.getDay() === 0 || currentMinutes >= 12 * 60 + 30) {
+  // Latest default 10-min OPD slot starts at 12:50 PM; advance to next open day if past cutoff or Sunday
+  if (candidate.getDay() === 0 || currentMinutes >= getLatestStartMinutes(DEFAULT_APPOINTMENT_DURATION)) {
     candidate.setDate(candidate.getDate() + 1);
   }
   while (candidate.getDay() === 0) {
@@ -52,11 +73,102 @@ export function DentalHeroSection({ lang = "en" }) {
         </div>
         <div className="nit-news-marquee-wrap">
           <div className="nit-news-marquee">
-            Dental OPD (Dr. Richa Passi) is open for online 30-minute slot booking • Please carry your valid NIT Kurukshetra Medical dairy • Mark &ldquo;I&apos;m Here&rdquo; 5 minutes before your scheduled slot • Emergency dental care available during Health Centre working hours • &nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp; Dental OPD (Dr. Richa Passi) is open for online 30-minute slot booking • Please carry your valid NIT Kurukshetra Medical dairy •
+            Dental OPD (Dr. Richa Passi) is open for online OPD slot booking (10-min initial visit; custom duration for ongoing treatments) • Please carry your valid NIT Kurukshetra Medical dairy • Mark &ldquo;I&apos;m Here&rdquo; 5 minutes before your scheduled slot • Emergency dental care available during Health Centre working hours • &nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp; Dental OPD (Dr. Richa Passi) is open for online OPD slot booking • Please carry your valid NIT Kurukshetra Medical dairy •
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+function TreatmentDurationControls({
+  isOngoingTreatment,
+  selectedDuration,
+  onToggleOngoingTreatment,
+  onSelectDuration,
+  disabled = false,
+  showBanner = true,
+  idPrefix = "booking",
+}) {
+  return (
+    <>
+      {showBanner && (
+        <div className="first-visit-banner" role="note">
+          <div className="first-visit-banner-title">
+            First Visit Notice — Fixed 10-Minute Appointment
+          </div>
+          <p className="first-visit-banner-text">
+            On your first visit, generally inspection and medicine will be given, so the
+            appointment time is fixed at <strong>10 minutes</strong> (no end time selection).
+          </p>
+        </div>
+      )}
+
+      <div className="treatment-option-box">
+        <label className="treatment-checkbox-label" htmlFor={`${idPrefix}-ongoing-treatment`}>
+          <input
+            id={`${idPrefix}-ongoing-treatment`}
+            type="checkbox"
+            checked={isOngoingTreatment}
+            onChange={(e) => onToggleOngoingTreatment(e.target.checked)}
+            disabled={disabled}
+          />
+          <span>
+            Is your treatment already going on, or will a treatment start in this appointment?
+          </span>
+        </label>
+
+        {!isOngoingTreatment ? (
+          <p className="treatment-fixed-note">
+            Fixed duration: <strong>10 minutes</strong> (check above only if your treatment is
+            ongoing or starting in this visit).
+          </p>
+        ) : (
+          <div className="treatment-duration-panel">
+            <div className="treatment-duration-header">Select Appointment Duration</div>
+            <div
+              className="treatment-duration-grid"
+              role="group"
+              aria-label="Appointment duration in minutes"
+            >
+              {TREATMENT_DURATION_OPTIONS.map((mins) => (
+                <button
+                  key={mins}
+                  type="button"
+                  className={`treatment-duration-btn${selectedDuration === mins ? " active" : ""}`}
+                  onClick={() => onSelectDuration(mins)}
+                  disabled={disabled}
+                  aria-pressed={selectedDuration === mins}
+                >
+                  {mins} min
+                </button>
+              ))}
+            </div>
+
+            <div className="treatment-suggestions-box">
+              <div className="treatment-suggestions-title">
+                Treatment time suggestions (click to select):
+              </div>
+              <div className="treatment-suggestions-list">
+                {TREATMENT_DURATION_SUGGESTIONS.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className={`treatment-suggestion-chip${
+                      selectedDuration === item.suggestedMinutes ? " active" : ""
+                    }`}
+                    onClick={() => onSelectDuration(item.suggestedMinutes)}
+                    disabled={disabled}
+                  >
+                    <strong>{item.label}:</strong> {item.durationText}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -83,6 +195,14 @@ function PatientPanel({
   );
   const [selectedTime, setSelectedTime] = useState(() =>
     hasRestoredPending && pendingBooking.selectedTime ? pendingBooking.selectedTime : ""
+  );
+  const [isOngoingTreatment, setIsOngoingTreatment] = useState(() =>
+    hasRestoredPending ? Boolean(pendingBooking.isOngoingTreatment) : false
+  );
+  const [selectedDuration, setSelectedDuration] = useState(() =>
+    hasRestoredPending && pendingBooking.durationMinutes
+      ? Number(pendingBooking.durationMinutes)
+      : DEFAULT_APPOINTMENT_DURATION
   );
   const [bookingStep, setBookingStep] = useState(() =>
     hasRestoredPending ? "confirm" : "select"
@@ -150,6 +270,19 @@ function PatientPanel({
     return aptDate === selectedDate;
   });
 
+  const effectiveDuration = isOngoingTreatment
+    ? selectedDuration
+    : DEFAULT_APPOINTMENT_DURATION;
+  const latestStartMinutes = getLatestStartMinutes(effectiveDuration);
+  const maxStartTime24 = formatMinutesToTime24(latestStartMinutes);
+  const quickTimeSlots = OPD_QUICK_TIME_SLOTS.map((slot) => {
+    const [h, m] = slot.split(":").map(Number);
+    return {
+      value: slot,
+      disabled: h * 60 + m > latestStartMinutes,
+    };
+  });
+
   // Check if chosen date/time is within clinic hours (Mon–Sat, 9:00 AM – 1:00 PM) and does not overlap booked slots
   const getTimeValidationError = () => {
     if (!selectedDate) return "";
@@ -161,24 +294,29 @@ function PatientPanel({
     }
 
     const nowDate = new Date(currentTime);
-    if (
-      selectedDate === formatDateInputValue(nowDate) &&
-      nowDate.getHours() * 60 + nowDate.getMinutes() > 12 * 60 + 30
-    ) {
-      return "OPD booking hours for today (9:00 AM – 1:00 PM) have ended. Please select a future date.";
+    if (selectedDate === formatDateInputValue(nowDate)) {
+      const nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
+      if (nowMinutes > getLatestStartMinutes(DEFAULT_APPOINTMENT_DURATION)) {
+        return "OPD booking hours for today (9:00 AM – 1:00 PM) have ended. Please select a future date.";
+      }
+      if (nowMinutes > latestStartMinutes) {
+        return `Not enough time remaining before 1:00 PM today for a ${effectiveDuration}-minute slot. Choose a shorter duration or a future date.`;
+      }
     }
 
     if (!selectedTime) return "";
     const [hour, minute] = selectedTime.split(":").map(Number);
     const startMinutes = hour * 60 + minute;
-    const endMinutes = startMinutes + 30;
+    const endMinutes = startMinutes + effectiveDuration;
 
     if (startMinutes < 9 * 60 || endMinutes > 13 * 60) {
-      return "Appointments can only be booked between 9:00 AM and 1:00 PM (latest start time 12:30 PM for a 30-minute slot).";
+      return `Appointments can only be booked between 9:00 AM and 1:00 PM (latest start time ${formatTime12h(
+        maxStartTime24
+      )} for a ${effectiveDuration}-minute slot).`;
     }
 
     const chosenStart = new Date(year, month - 1, day, hour, minute, 0, 0);
-    const chosenEnd = new Date(chosenStart.getTime() + 30 * 60 * 1000);
+    const chosenEnd = new Date(chosenStart.getTime() + effectiveDuration * 60 * 1000);
 
     if (chosenStart.getTime() < currentTime) {
       return "This time slot has already passed. Please select a future date or time.";
@@ -248,10 +386,11 @@ function PatientPanel({
     const [year, month, day] = selectedDate.split("-").map(Number);
     const [hour, minute] = selectedTime.split(":").map(Number);
     const startDate = new Date(year, month - 1, day, hour, minute, 0, 0);
-    const endDate = new Date(startDate.getTime() + 30 * 60 * 1000);
+    const endDate = new Date(startDate.getTime() + effectiveDuration * 60 * 1000);
     return {
       startDate,
       endDate,
+      durationMinutes: effectiveDuration,
       formattedDate: startDate.toLocaleDateString("en-IN", {
         weekday: "short",
         day: "numeric",
@@ -261,6 +400,18 @@ function PatientPanel({
       formattedStart: formatShortTime(startDate),
       formattedEnd: formatShortTime(endDate),
     };
+  };
+
+  const handleToggleOngoingTreatment = (checked) => {
+    setIsOngoingTreatment(checked);
+    setFormError("");
+    setFormSuccess("");
+  };
+
+  const handleSelectDuration = (mins) => {
+    setSelectedDuration(mins);
+    setFormError("");
+    setFormSuccess("");
   };
 
   const handleProceedFromSelect = async (e) => {
@@ -337,7 +488,14 @@ function PatientPanel({
           contact: contactValue.trim(),
           message: msg,
           pendingBooking:
-            selectedDate && selectedTime ? { selectedDate, selectedTime } : null,
+            selectedDate && selectedTime
+              ? {
+                  selectedDate,
+                  selectedTime,
+                  isOngoingTreatment,
+                  durationMinutes: effectiveDuration,
+                }
+              : null,
         });
       } else {
         setFormError(msg);
@@ -506,12 +664,18 @@ function PatientPanel({
 
       await axios.post(
         `${BACKEND_URL}/appointments`,
-        { appointmentStart: startDate.toISOString() },
+        {
+          appointmentStart: startDate.toISOString(),
+          isOngoingTreatment,
+          durationMinutes: effectiveDuration,
+        },
         { headers: { Authorization: `Bearer ${token}` } }
       );
 
       setFormSuccess("Appointment booked successfully!");
       setSelectedTime("");
+      setIsOngoingTreatment(false);
+      setSelectedDuration(DEFAULT_APPOINTMENT_DURATION);
       setBookingStep("select");
       setIsEditingTimings(false);
       setIsEditingDetails(false);
@@ -601,6 +765,8 @@ function PatientPanel({
     });
   };
 
+  const clinicOpen = isClinicOpen(currentTime);
+  const effectiveDoctorStatus = getEffectiveDoctorStatus(doctorStatusInfo, currentTime);
   const estimatedBusyText = getEstimatedBusyTimeText(doctorStatusInfo, currentTime);
 
   return (
@@ -610,12 +776,12 @@ function PatientPanel({
       </div>
 
       {/* Doctor Availability Banner */}
-      <div className={`doctor-status-banner status-${doctorStatusInfo.status}`}>
+      <div className={`doctor-status-banner status-${effectiveDoctorStatus}`}>
         <div className="doctor-status-main">
           <span className="status-dot" />
           <span>
             <strong>Dr. Richa Passi (Dentist) Status:</strong>{" "}
-            {doctorStatusInfo.status === "busy"
+            {clinicOpen && doctorStatusInfo.status === "busy"
               ? "Busy — Currently in a consultation"
               : formatDoctorStatusBannerText(doctorStatusInfo, currentTime)}
           </span>
@@ -761,6 +927,15 @@ function PatientPanel({
 
         {bookingStep === "select" && (
           <form onSubmit={handleProceedFromSelect}>
+            <TreatmentDurationControls
+              isOngoingTreatment={isOngoingTreatment}
+              selectedDuration={selectedDuration}
+              onToggleOngoingTreatment={handleToggleOngoingTreatment}
+              onSelectDuration={handleSelectDuration}
+              disabled={isBooking || isSavingDetails}
+              showBanner
+              idPrefix="booking-select"
+            />
             <label>
               Select Date
               <input
@@ -779,15 +954,15 @@ function PatientPanel({
             </label>
             <div className="form-field">
               <span className="form-field-label">
-                Preferred Start Time (30 min slot, 9:00 AM – 1:00 PM, Mon–Sat)
+                Preferred Start Time ({effectiveDuration} min slot, 9:00 AM – 1:00 PM, Mon–Sat)
               </span>
               <SimpleTimePicker
                 idPrefix="booking-time"
                 ariaLabel="Preferred Start Time"
                 value={selectedTime}
                 min="09:00"
-                max="12:30"
-                quickTimes={OPD_QUICK_TIME_SLOTS}
+                max={maxStartTime24}
+                quickTimes={quickTimeSlots}
                 onChange={(nextTime) => {
                   setSelectedTime(nextTime);
                   setFormError("");
@@ -796,6 +971,15 @@ function PatientPanel({
                 disabled={isBooking || isSavingDetails}
               />
             </div>
+            {(() => {
+              const slot = getSelectedSlotWindow();
+              return slot && !timeValidationError ? (
+                <div className="slot-preview-note">
+                  <strong>Scheduled Appointment Slot:</strong> {slot.formattedStart} –{" "}
+                  {slot.formattedEnd} ({slot.durationMinutes} min)
+                </div>
+              ) : null;
+            })()}
             {bookedOnDate.length > 0 && (
               <div className="booked-slots-note">
                 <strong>Already booked on this date:</strong>{" "}
@@ -1046,14 +1230,29 @@ function PatientPanel({
                           <strong>Date:</strong> {slot.formattedDate}
                         </div>
                         <div>
-                          <strong>Time Slot:</strong> {slot.formattedStart} – {slot.formattedEnd} (30
-                          min)
+                          <strong>Time Slot:</strong> {slot.formattedStart} – {slot.formattedEnd} (
+                          {slot.durationMinutes} min)
+                        </div>
+                        <div>
+                          <strong>Visit Type:</strong>{" "}
+                          {isOngoingTreatment
+                            ? "Ongoing / Starting Treatment"
+                            : "First Visit (Inspection & Medicine)"}
                         </div>
                       </div>
                     ) : null;
                   })()
                 ) : (
                   <div className="booking-inline-edit">
+                    <TreatmentDurationControls
+                      isOngoingTreatment={isOngoingTreatment}
+                      selectedDuration={selectedDuration}
+                      onToggleOngoingTreatment={handleToggleOngoingTreatment}
+                      onSelectDuration={handleSelectDuration}
+                      disabled={isBooking}
+                      showBanner={false}
+                      idPrefix="booking-edit"
+                    />
                     <label>
                       Select Date
                       <input
@@ -1070,15 +1269,15 @@ function PatientPanel({
                     </label>
                     <div className="form-field">
                       <span className="form-field-label">
-                        Preferred Start Time (9:00 AM – 1:00 PM, Mon–Sat)
+                        Preferred Start Time ({effectiveDuration} min slot, 9:00 AM – 1:00 PM, Mon–Sat)
                       </span>
                       <SimpleTimePicker
                         idPrefix="booking-edit-time"
                         ariaLabel="Preferred Start Time"
                         value={selectedTime}
                         min="09:00"
-                        max="12:30"
-                        quickTimes={OPD_QUICK_TIME_SLOTS}
+                        max={maxStartTime24}
+                        quickTimes={quickTimeSlots}
                         onChange={(nextTime) => {
                           setSelectedTime(nextTime);
                           setFormError("");
