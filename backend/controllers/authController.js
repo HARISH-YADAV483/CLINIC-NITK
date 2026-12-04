@@ -332,7 +332,7 @@ const toMinutesOfDay = (hhmm) => {
   return h * 60 + m;
 };
 
-const formatDoctorStatus = (doctor) => ({
+export const formatDoctorStatus = (doctor) => ({
   status: doctor?.doctorStatus || "free",
   busyMinutes: doctor?.doctorStatus === "busy" ? doctor?.doctorBusyMinutes ?? null : null,
   busyUntil:
@@ -343,6 +343,14 @@ const formatDoctorStatus = (doctor) => ({
     doctor?.doctorStatus === "unavailable" ? doctor?.doctorUnavailableFrom ?? null : null,
   unavailableTo:
     doctor?.doctorStatus === "unavailable" ? doctor?.doctorUnavailableTo ?? null : null,
+  emergencyActive: Boolean(doctor?.emergencyActive),
+  emergencyStartedAt:
+    doctor?.emergencyActive && doctor?.emergencyStartedAt
+      ? doctor.emergencyStartedAt.toISOString()
+      : null,
+  emergencyEndedAt: doctor?.emergencyEndedAt
+    ? doctor.emergencyEndedAt.toISOString()
+    : null,
 });
 
 export const getDoctorStatus = async (req, res) => {

@@ -141,6 +141,7 @@ function App() {
     socket.on("connect", () => {
       console.log("Socket connected:", socket.id);
       fetchDoctorStatus();
+      fetchAppointments();
     });
 
     socket.on("disconnect", (reason) => {
@@ -398,7 +399,6 @@ function App() {
         isDoctor={isDoctor}
         showProfile={showProfilePage}
         onLogout={handleLogout}
-        onOpenLogin={openLoginPage}
         onOpenProfile={openProfilePage}
         onGoHome={goHome}
       />
@@ -551,6 +551,7 @@ function App() {
                 currentUser={currentUser}
                 currentUserId={userId}
                 appointments={appointments}
+                doctorStatus={doctorStatus}
                 onBack={goHome}
                 onUserUpdated={setCurrentUser}
                 onAppointmentUpdated={fetchAppointments}
@@ -561,7 +562,13 @@ function App() {
         </main>
       ) : (
         <>
-          {!isDoctor && <DentalHeroSection lang={lang} />}
+          {!isDoctor && (
+            <DentalHeroSection
+              lang={lang}
+              loggedIn={loggedIn}
+              onOpenLogin={openLoginPage}
+            />
+          )}
 
           <main className="nit-main-section">
             <div className="nit-container">

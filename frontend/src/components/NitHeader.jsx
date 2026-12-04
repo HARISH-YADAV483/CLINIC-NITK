@@ -20,7 +20,6 @@ export function NitHeader({
   isDoctor = false,
   showProfile = false,
   onLogout,
-  onOpenLogin,
   onOpenProfile,
   onGoHome,
 }) {
@@ -115,76 +114,68 @@ export function NitHeader({
       </div>
 
       {/* Official Navigation Bar */}
-      <nav className="nit-navbar" aria-label="Main Navigation">
-        <div className="nit-container nit-navbar-inner">
-          {/* <ul className="nit-nav-links">
-            <li>
-              <a href="#top" onClick={onGoHome}>
-                {lang === "hi" ? "मुख्य पृष्ठ" : "Health Centre"} <span className="caret">▾</span>
-              </a>
-            </li>
-            <li>
-              <a href="#dental-clinic" onClick={onGoHome}>
-                {lang === "hi" ? "दंत चिकित्सा" : "Dental Clinic"} <span className="caret">▾</span>
-              </a>
-            </li>
-            <li>
-              <a href="#appointments-section" onClick={onGoHome}>
-                {lang === "hi" ? "अपॉइंटमेंट" : "Appointments"} <span className="caret">▾</span>
-              </a>
-            </li>
-            <li>
-              <a href="#timings" onClick={onGoHome}>
-                {lang === "hi" ? "समय और सेवाएं" : "OPD Timings & Facilities"} <span className="caret">▾</span>
-              </a>
-            </li>
-            <li>
-              <a href="#guidelines" onClick={onGoHome}>
-                {lang === "hi" ? "दिशानिर्देश" : "Patient Guidelines"}
-              </a>
-            </li>
-          </ul> */}
+      {loggedIn && (
+        <nav className="nit-navbar" aria-label="Main Navigation">
+          <div className="nit-container nit-navbar-inner">
+            {/* <ul className="nit-nav-links">
+              <li>
+                <a href="#top" onClick={onGoHome}>
+                  {lang === "hi" ? "मुख्य पृष्ठ" : "Health Centre"} <span className="caret">▾</span>
+                </a>
+              </li>
+              <li>
+                <a href="#dental-clinic" onClick={onGoHome}>
+                  {lang === "hi" ? "दंत चिकित्सा" : "Dental Clinic"} <span className="caret">▾</span>
+                </a>
+              </li>
+              <li>
+                <a href="#appointments-section" onClick={onGoHome}>
+                  {lang === "hi" ? "अपॉइंटमेंट" : "Appointments"} <span className="caret">▾</span>
+                </a>
+              </li>
+              <li>
+                <a href="#timings" onClick={onGoHome}>
+                  {lang === "hi" ? "समय और सेवाएं" : "OPD Timings & Facilities"} <span className="caret">▾</span>
+                </a>
+              </li>
+              <li>
+                <a href="#guidelines" onClick={onGoHome}>
+                  {lang === "hi" ? "दिशानिर्देश" : "Patient Guidelines"}
+                </a>
+              </li>
+            </ul> */}
 
-          <div className="nit-nav-actions">
-            {loggedIn ? (
+            <div className="nit-nav-actions">
               <div className="nit-nav-user">
                 <span className="nit-role-pill">
                   {isDoctor ? " Doctor Portal" : " Patient Portal"}
                 </span>
-                
+
                 <button type="button" className="nit-nav-btn" onClick={onLogout}>
                   Logout
                 </button>
               </div>
+            </div>
+            {showProfile ? (
+              <button
+                type="button"
+                className="nit-nav-btn nit-nav-btn-outline"
+                onClick={onGoHome}
+              >
+                HOME
+              </button>
             ) : (
               <button
                 type="button"
-                className="nit-nav-btn"
-                onClick={onOpenLogin}
+                className="nit-nav-btn nit-nav-btn-outline"
+                onClick={onOpenProfile}
               >
-                Login
+                Profile
               </button>
             )}
           </div>
-          {showProfile ? (
-                  <button
-                    type="button"
-                    className="nit-nav-btn nit-nav-btn-outline"
-                    onClick={onGoHome}
-                  >
-                     HOME
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="nit-nav-btn nit-nav-btn-outline"
-                    onClick={onOpenProfile}
-                  >
-                     Profile
-                  </button>
-                )}
-        </div>
-      </nav>
+        </nav>
+      )}
     </header>
   );
 }

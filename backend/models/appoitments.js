@@ -28,6 +28,34 @@ const appoitmentschema = new mongoose.Schema(
       default: "scheduled",
       required: true,
     },
+    originalAppointmentStart: {
+      type: Date,
+      default: null,
+    },
+    originalAppointmentEnd: {
+      type: Date,
+      default: null,
+    },
+    emergencyPausedBaseStart: {
+      type: Date,
+      default: null,
+    },
+    emergencyPausedBaseEnd: {
+      type: Date,
+      default: null,
+    },
+    emergencyAffected: {
+      type: Boolean,
+      default: false,
+    },
+    emergencyShiftMinutes: {
+      type: Number,
+      default: 0,
+    },
+    emergencyShiftMs: {
+      type: Number,
+      default: 0,
+    },
   },
   { timestamps: true }
 );

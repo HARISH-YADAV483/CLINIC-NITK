@@ -8,6 +8,9 @@ export const DEFAULT_DOCTOR_STATUS_INFO = {
   busyUntil: null,
   unavailableFrom: null,
   unavailableTo: null,
+  emergencyActive: false,
+  emergencyStartedAt: null,
+  emergencyEndedAt: null,
 };
 
 /**
@@ -24,6 +27,9 @@ export const normalizeDoctorStatusInfo = (payload) => {
     busyUntil: payload.busyUntil ?? null,
     unavailableFrom: payload.unavailableFrom ?? null,
     unavailableTo: payload.unavailableTo ?? null,
+    emergencyActive: Boolean(payload.emergencyActive),
+    emergencyStartedAt: payload.emergencyStartedAt ?? null,
+    emergencyEndedAt: payload.emergencyEndedAt ?? null,
   };
 };
 
@@ -66,8 +72,10 @@ export const isClinicOpen = (nowMs = Date.now()) => {
  * Returns the effective banner status key ("closed" outside clinic hours).
  */
 export const getEffectiveDoctorStatus = (statusInfo, nowMs = Date.now()) => {
+  const info = normalizeDoctorStatusInfo(statusInfo);
+  if (info.emergencyActive) return "busy";
   if (!isClinicOpen(nowMs)) return "closed";
-  return normalizeDoctorStatusInfo(statusInfo).status;
+  return info.status;
 };
 
 /**
@@ -75,8 +83,9 @@ export const getEffectiveDoctorStatus = (statusInfo, nowMs = Date.now()) => {
  * for the patient portal, or null if not busy or clinic is closed.
  */
 export const getEstimatedBusyTimeText = (statusInfo, nowMs = Date.now()) => {
-  if (!isClinicOpen(nowMs)) return null;
   const info = normalizeDoctorStatusInfo(statusInfo);
+  if (info.emergencyActive) return null;
+  if (!isClinicOpen(nowMs)) return null;
   if (info.status !== "busy") return null;
 
   const rawRemainingMin = getRemainingBusyMinutes(info.busyUntil, nowMs);
@@ -95,11 +104,15 @@ export const getEstimatedBusyTimeText = (statusInfo, nowMs = Date.now()) => {
  * Builds the live doctor status display message for the patient portal.
  */
 export const formatDoctorStatusBannerText = (statusInfo, nowMs = Date.now()) => {
+  const info = normalizeDoctorStatusInfo(statusInfo);
+
+  if (info.emergencyActive) {
+    return "Busy — Currently in a consultation";
+  }
+
   if (!isClinicOpen(nowMs)) {
     return "Clinic is closed — Open Monday to Saturday, 9:00 AM to 1:00 PM";
   }
-
-  const info = normalizeDoctorStatusInfo(statusInfo);
 
   if (info.status === "free") {
     return "Free — Available right now";

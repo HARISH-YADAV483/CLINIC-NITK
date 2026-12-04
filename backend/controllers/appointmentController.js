@@ -1,13 +1,26 @@
 import { appoitmentmodel } from "../models/appoitments.js";
 import { patientmodel } from "../models/patientmodel.js";
+import { formatDoctorStatus } from "./authController.js";
+import { computeEmergencySchedule, getIstDateKey } from "../utils/emergencySchedule.js";
+
+const getDoctorEmergencyState = async () =>
+  patientmodel
+    .findOne({ role: "doctor" })
+    .select("emergencyActive emergencyStartedAt emergencyEndedAt");
 
 // Auto-expire past appointments that are neither completed nor cancelled
 export const expirePastAppointments = async (io = null) => {
   const now = new Date();
+  const doctor = await getDoctorEmergencyState();
+  const cutoff =
+    doctor?.emergencyActive && doctor?.emergencyStartedAt
+      ? new Date(Math.min(now.getTime(), new Date(doctor.emergencyStartedAt).getTime()))
+      : now;
+
   const toExpire = await appoitmentmodel
     .find({
       status: { $nin: ["completed", "cancelled", "expired"] },
-      appointmentEnd: { $lte: now },
+      appointmentEnd: { $lte: cutoff },
     })
     .select("_id");
 
@@ -37,10 +50,16 @@ export const getAllAppointments = async (req, res) => {
     await expirePastAppointments(req.app.get("io"));
 
     const now = new Date();
+    const doctor = await getDoctorEmergencyState();
+    const minEnd =
+      doctor?.emergencyActive && doctor?.emergencyStartedAt
+        ? new Date(Math.min(now.getTime(), new Date(doctor.emergencyStartedAt).getTime()))
+        : now;
+
     const appointments = await appoitmentmodel
       .find({
         status: { $nin: ["completed", "cancelled", "expired"] },
-        appointmentEnd: { $gt: now },
+        appointmentEnd: { $gt: minEnd },
       })
       .populate("patient", "patientname contact dob rollnumber")
       .sort({ appointmentStart: 1 });
@@ -149,7 +168,7 @@ export const createAppointment = async (req, res) => {
       });
     }
 
-    // Prevent double-booking overlapping slots
+    // Prevent double-booking overlapping slots (including projected emergency shifts)
     const overlapping = await appoitmentmodel.findOne({
       status: { $nin: ["cancelled", "completed", "expired"] },
       appointmentStart: { $lt: end },
@@ -157,6 +176,41 @@ export const createAppointment = async (req, res) => {
     });
     if (overlapping) {
       return res.status(409).json({ message: "This time slot is already booked" });
+    }
+
+    const doctor = await getDoctorEmergencyState();
+    if (
+      doctor?.emergencyActive &&
+      doctor?.emergencyStartedAt &&
+      getIstDateKey(start) === getIstDateKey(doctor.emergencyStartedAt)
+    ) {
+      const emergencyStart = new Date(doctor.emergencyStartedAt);
+      if (start.getTime() < now.getTime() && end.getTime() > emergencyStart.getTime()) {
+        return res.status(409).json({
+          message: "Doctor is currently attending an emergency. Please choose a later slot.",
+        });
+      }
+
+      const activeOnDay = await appoitmentmodel
+        .find({
+          status: { $nin: ["cancelled", "completed", "expired"] },
+          appointmentEnd: { $gt: emergencyStart },
+        })
+        .lean();
+
+      const projected = computeEmergencySchedule(activeOnDay, doctor, {
+        exactEndMs: now.getTime(),
+      });
+      const projectedConflict = projected.find((apt) => {
+        const aptStart = new Date(apt.appointmentStart);
+        const aptEnd = new Date(apt.appointmentEnd);
+        return aptStart < end && aptEnd > start;
+      });
+      if (projectedConflict) {
+        return res.status(409).json({
+          message: "This time slot overlaps with an appointment shifted by the ongoing emergency",
+        });
+      }
     }
 
     const appointmentData = {
@@ -262,8 +316,27 @@ export const markAppointmentArrived = async (req, res) => {
     }
 
     const nowMs = Date.now();
-    const fiveMinBeforeMs = new Date(appointment.appointmentStart).getTime() - 5 * 60 * 1000;
-    const endMs = new Date(appointment.appointmentEnd).getTime();
+    let effectiveStartMs = new Date(appointment.appointmentStart).getTime();
+    let effectiveEndMs = new Date(appointment.appointmentEnd).getTime();
+
+    const doctor = await getDoctorEmergencyState();
+    if (doctor?.emergencyActive && doctor?.emergencyStartedAt) {
+      const activeToday = await appoitmentmodel
+        .find({
+          status: { $nin: ["cancelled", "completed", "expired"] },
+          appointmentEnd: { $gt: doctor.emergencyStartedAt },
+        })
+        .lean();
+      const projected = computeEmergencySchedule(activeToday, doctor, { nowMs });
+      const matched = projected.find((a) => String(a._id) === String(appointment._id));
+      if (matched) {
+        effectiveStartMs = new Date(matched.appointmentStart).getTime();
+        effectiveEndMs = new Date(matched.appointmentEnd).getTime();
+      }
+    }
+
+    const fiveMinBeforeMs = effectiveStartMs - 5 * 60 * 1000;
+    const endMs = effectiveEndMs;
 
     if (nowMs < fiveMinBeforeMs) {
       return res.status(400).json({
@@ -325,6 +398,177 @@ export const deleteAppointment = async (req, res) => {
     res.json({ message: "Appointment cancelled", appointment: updated });
   } catch (error) {
     console.error("Cancel appointment error:", error);
+    res.status(500).json({ message: error.message || "Server error" });
+  }
+};
+
+// POST start an emergency (doctor only)
+export const startEmergency = async (req, res) => {
+  try {
+    if (req.user.role !== "doctor") {
+      return res.status(403).json({ message: "Only doctors can start an emergency" });
+    }
+
+    const doctor = await patientmodel.findById(req.user.id);
+    if (!doctor) {
+      return res.status(404).json({ message: "Doctor not found" });
+    }
+
+    if (doctor.emergencyActive) {
+      return res.status(400).json({ message: "An emergency is already in progress" });
+    }
+
+    const emergencyStart = new Date();
+    const emergencyStartMs = emergencyStart.getTime();
+    const emergencyDayKey = getIstDateKey(emergencyStartMs);
+
+    const activeAppointments = await appoitmentmodel
+      .find({
+        status: { $nin: ["completed", "cancelled", "expired"] },
+        appointmentEnd: { $gt: emergencyStart },
+      })
+      .sort({ appointmentStart: 1 });
+
+    const sameDayAppointments = activeAppointments.filter(
+      (apt) => getIstDateKey(apt.appointmentStart) === emergencyDayKey
+    );
+
+    const updatedAppointments = [];
+    let pausedCurrentSlot = false;
+
+    for (const apt of sameDayAppointments) {
+      const aptStartMs = new Date(apt.appointmentStart).getTime();
+      const aptEndMs = new Date(apt.appointmentEnd).getTime();
+
+      if (!pausedCurrentSlot && aptStartMs < emergencyStartMs && aptEndMs > emergencyStartMs) {
+        pausedCurrentSlot = true;
+        apt.originalAppointmentStart = apt.originalAppointmentStart || apt.appointmentStart;
+        apt.originalAppointmentEnd = apt.originalAppointmentEnd || apt.appointmentEnd;
+        apt.appointmentStart = emergencyStart;
+        apt.emergencyPausedBaseStart = emergencyStart;
+        apt.emergencyPausedBaseEnd = apt.appointmentEnd;
+        apt.emergencyAffected = true;
+        await apt.save();
+        const populated = await apt.populate("patient", "patientname contact dob rollnumber");
+        updatedAppointments.push(populated);
+      } else if (aptStartMs >= emergencyStartMs) {
+        apt.emergencyPausedBaseStart = apt.appointmentStart;
+        apt.emergencyPausedBaseEnd = apt.appointmentEnd;
+        await apt.save();
+        const populated = await apt.populate("patient", "patientname contact dob rollnumber");
+        updatedAppointments.push(populated);
+      }
+    }
+
+    doctor.emergencyActive = true;
+    doctor.emergencyStartedAt = emergencyStart;
+    doctor.emergencyEndedAt = null;
+    await doctor.save();
+
+    const statusPayload = formatDoctorStatus(doctor);
+    const io = req.app.get("io");
+    if (io) {
+      io.emit("doctorStatusChanged", statusPayload);
+      for (const updated of updatedAppointments) {
+        io.emit("appointmentUpdated", updated);
+      }
+    }
+
+    res.json({
+      doctorStatus: statusPayload,
+      updatedAppointments,
+    });
+  } catch (error) {
+    console.error("Start emergency error:", error);
+    res.status(500).json({ message: error.message || "Server error" });
+  }
+};
+
+// POST end an emergency and persist shifted slots for overlapping appointments (doctor only)
+export const endEmergency = async (req, res) => {
+  try {
+    if (req.user.role !== "doctor") {
+      return res.status(403).json({ message: "Only doctors can end an emergency" });
+    }
+
+    const doctor = await patientmodel.findById(req.user.id);
+    if (!doctor) {
+      return res.status(404).json({ message: "Doctor not found" });
+    }
+
+    if (!doctor.emergencyActive || !doctor.emergencyStartedAt) {
+      return res.status(400).json({ message: "No active emergency to end" });
+    }
+
+    const emergencyEnd = new Date();
+    const emergencyEndMs = emergencyEnd.getTime();
+    const emergencyStart = new Date(doctor.emergencyStartedAt);
+    const emergencyDayKey = getIstDateKey(emergencyStart);
+
+    const activeAppointments = await appoitmentmodel
+      .find({
+        status: { $nin: ["completed", "cancelled", "expired"] },
+        $or: [
+          { appointmentEnd: { $gt: emergencyStart } },
+          { emergencyPausedBaseEnd: { $gt: emergencyStart } },
+        ],
+      })
+      .sort({ appointmentStart: 1 });
+
+    const sameDayAppointments = activeAppointments.filter((apt) => {
+      const refStart = apt.emergencyPausedBaseStart || apt.appointmentStart;
+      return getIstDateKey(refStart) === emergencyDayKey;
+    });
+
+    const plainAppointments = sameDayAppointments.map((apt) => apt.toObject());
+    const projectedList = computeEmergencySchedule(
+      plainAppointments,
+      { emergencyActive: true, emergencyStartedAt: emergencyStart },
+      { exactEndMs: emergencyEndMs }
+    );
+
+    const projectedById = new Map(projectedList.map((item) => [String(item._id), item]));
+    const updatedAppointments = [];
+
+    for (const apt of sameDayAppointments) {
+      const proj = projectedById.get(String(apt._id));
+      if (!proj) continue;
+
+      apt.appointmentStart = new Date(proj.appointmentStart);
+      apt.appointmentEnd = new Date(proj.appointmentEnd);
+      apt.originalAppointmentStart = new Date(proj.originalAppointmentStart);
+      apt.originalAppointmentEnd = new Date(proj.originalAppointmentEnd);
+      apt.emergencyAffected = Boolean(proj.emergencyAffected);
+      apt.emergencyShiftMinutes = proj.emergencyShiftMinutes || 0;
+      apt.emergencyShiftMs = proj.emergencyShiftMs || 0;
+      apt.emergencyPausedBaseStart = null;
+      apt.emergencyPausedBaseEnd = null;
+      await apt.save();
+
+      const populated = await apt.populate("patient", "patientname contact dob rollnumber");
+      updatedAppointments.push(populated);
+    }
+
+    doctor.emergencyActive = false;
+    doctor.emergencyStartedAt = null;
+    doctor.emergencyEndedAt = emergencyEnd;
+    await doctor.save();
+
+    const statusPayload = formatDoctorStatus(doctor);
+    const io = req.app.get("io");
+    if (io) {
+      io.emit("doctorStatusChanged", statusPayload);
+      for (const updated of updatedAppointments) {
+        io.emit("appointmentUpdated", updated);
+      }
+    }
+
+    res.json({
+      doctorStatus: statusPayload,
+      updatedAppointments,
+    });
+  } catch (error) {
+    console.error("End emergency error:", error);
     res.status(500).json({ message: error.message || "Server error" });
   }
 };

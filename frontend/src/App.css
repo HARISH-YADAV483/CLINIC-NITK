@@ -464,6 +464,45 @@
   gap: 8px;
 }
 
+/* ---- Guest Login Notice Banner Above Latest News ---- */
+.nit-login-notice-banner {
+  background: #fffbeb;
+  border-top: 1px solid #fde68a;
+  border-bottom: 1px solid #f59e0b;
+  padding: 9px 0;
+}
+
+.nit-login-notice-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.nit-login-notice-text {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #92400e;
+}
+
+.nit-login-notice-btn {
+  background: #b31b1b;
+  color: #ffffff;
+  border: none;
+  padding: 5px 14px;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s;
+}
+
+.nit-login-notice-btn:hover {
+  background: #8e1414;
+}
+
 /* ---- Latest News Ticker Bar ---- */
 .nit-news-bar {
   background: #ffffff;
@@ -1936,4 +1975,131 @@ select:focus {
   .nit-hero-content h2 {
     font-size: 1.45rem;
   }
+}
+
+/* ---- Emergency Patient Mode & Notification Banners ---- */
+.emergency-control-card {
+  border-left: 4px solid #dc2626;
+}
+
+.emergency-control-card.is-active {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  border-left: 5px solid #dc2626;
+}
+
+.emergency-control-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.emergency-control-header h2 {
+  margin-bottom: 4px;
+}
+
+.emergency-control-desc {
+  margin: 0;
+  font-size: 0.88rem;
+  color: #475569;
+  max-width: 660px;
+}
+
+.emergency-control-card.is-active .emergency-control-desc {
+  color: #7f1d1d;
+}
+
+.btn-emergency {
+  background: #dc2626;
+  color: #ffffff;
+  font-weight: 700;
+  padding: 10px 20px;
+  white-space: nowrap;
+}
+
+.btn-emergency:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.btn-emergency-over {
+  background: #15803d;
+  color: #ffffff;
+  font-weight: 700;
+  padding: 10px 20px;
+  white-space: nowrap;
+}
+
+.btn-emergency-over:hover:not(:disabled) {
+  background: #166534;
+}
+
+.emergency-live-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.emergency-stat-pill {
+  background: #ffffff;
+  border: 1px solid #fecaca;
+  color: #7f1d1d;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+}
+
+.emergency-stat-label {
+  color: #991b1b;
+}
+
+.emergency-shift-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: #fef2f2;
+  border: 1px solid #ef4444;
+  border-left: 5px solid #dc2626;
+  color: #7f1d1d;
+  padding: 14px 18px;
+  border-radius: 6px;
+  margin-bottom: 18px;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.emergency-shift-icon {
+  font-size: 1.2rem;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.emergency-shift-content {
+  flex: 1;
+}
+
+.emergency-dynamic-tag {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #b91c1c;
+}
+
+.appointment-card.emergency-shifted-card {
+  border-color: #fca5a5;
+  background: #fffafa;
+}
+
+.emergency-apt-note {
+  margin-top: 6px;
+  padding: 6px 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 4px;
+  color: #991b1b;
+  font-size: 0.82rem;
+  font-weight: 600;
 }

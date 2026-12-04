@@ -6,6 +6,8 @@ import {
   updateAppointmentStatus,
   markAppointmentArrived,
   deleteAppointment,
+  startEmergency,
+  endEmergency,
 } from "../controllers/appointmentController.js";
 import { verifyToken } from "../middleware/auth.js";
 
@@ -17,6 +19,8 @@ router.get("/", getAllAppointments);
 // Protected — must be logged in to view own history, create, update, or remove
 router.get("/my", verifyToken, getMyAppointments);
 router.post("/", verifyToken, createAppointment);
+router.post("/emergency/start", verifyToken, startEmergency);
+router.post("/emergency/end", verifyToken, endEmergency);
 router.patch("/:id/arrived", verifyToken, markAppointmentArrived);
 router.patch("/:id", verifyToken, updateAppointmentStatus);
 router.delete("/:id", verifyToken, deleteAppointment);

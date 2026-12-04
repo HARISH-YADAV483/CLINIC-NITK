@@ -2,6 +2,9 @@ import { useState, useEffect, useCallback } from "react";
 import axios from "axios";
 import { BACKEND_URL } from "../config";
 import { isValidDobDdmmyyyy, formatDobDisplay } from "../utils/dob";
+import { normalizeDoctorStatusInfo } from "../utils/doctorStatus";
+import { computeEmergencySchedule } from "../utils/emergencySchedule";
+import EmergencyShiftBanner, { EmergencyShiftNote } from "./EmergencyShiftBanner";
 
 const formatDateTime = (dateStr) =>
   new Date(dateStr).toLocaleString("en-IN", {
@@ -21,6 +24,7 @@ function Profile({
   currentUser = null,
   currentUserId = null,
   appointments = [],
+  doctorStatus = null,
   onBack,
   onUserUpdated,
   onAppointmentUpdated,
@@ -43,12 +47,15 @@ function Profile({
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState("");
 
+  const doctorStatusInfo = normalizeDoctorStatusInfo(doctorStatus);
+
   useEffect(() => {
+    const intervalMs = doctorStatusInfo.emergencyActive ? 1000 : 15000;
     const timer = setInterval(() => {
       setCurrentTime(Date.now());
-    }, 15000);
+    }, intervalMs);
     return () => clearInterval(timer);
-  }, []);
+  }, [doctorStatusInfo.emergencyActive, doctorStatusInfo.emergencyStartedAt]);
 
   const syncEditFormFromUser = () => {
     setEditUsername(currentUser?.username || "");
@@ -218,13 +225,21 @@ function Profile({
       ? String(currentUser.contact)
       : null;
 
-  const contactMatchedAppointments = userContactStr
+  const contactMatchedRaw = userContactStr
     ? myAppointments.filter((apt) => String(apt.patient?.contact ?? "") === userContactStr)
     : myAppointments;
+
+  const contactMatchedAppointments = computeEmergencySchedule(
+    contactMatchedRaw,
+    doctorStatusInfo,
+    { nowMs: currentTime }
+  );
 
   const currentAppointments = contactMatchedAppointments
     .filter((apt) => getAppointmentCategory(apt, currentTime) === "current")
     .sort((a, b) => new Date(a.appointmentStart) - new Date(b.appointmentStart));
+
+  const emergencyShiftedCurrent = currentAppointments.filter((apt) => apt.emergencyAffected);
 
   const completedAppointments = contactMatchedAppointments
     .filter((apt) => getAppointmentCategory(apt, currentTime) === "completed")
@@ -261,7 +276,7 @@ function Profile({
             : "Expired";
 
     return (
-      <div key={apt._id} className={`appointment-card status-${badgeStatusClass}`}>
+      <div key={apt._id} className={`appointment-card status-${badgeStatusClass}${apt.emergencyAffected && category === "current" ? " emergency-shifted-card" : ""}`}>
         <div className="apt-card-top">
           <span className={`status-badge ${badgeStatusClass}`}>{categoryBadgeLabel}</span>
           {apt.patient?.rollnumber && (
@@ -274,6 +289,7 @@ function Profile({
         <div className="apt-time">
           <span className="apt-label">End:</span> {formatDateTime(apt.appointmentEnd)}
         </div>
+        {category === "current" && <EmergencyShiftNote appointment={apt} />}
         {apt.patient && (
           <div className="profile-apt-patient">
             <span>
@@ -343,12 +359,11 @@ function Profile({
     <div className="panel profile-panel">
       <div className="panel-header profile-panel-header">
         <h1> My Profile &amp; Appointments</h1>
-        {/* {onBack && (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onBack}>
-            ← Back to Portal
-          </button>
-        )} */}
       </div>
+
+      {emergencyShiftedCurrent.map((apt) => (
+        <EmergencyShiftBanner key={`profile-emergency-${apt._id}`} appointment={apt} />
+      ))}
 
       {/* User Details Card */}
       <div className="card">

@@ -10,7 +10,12 @@ import {
   isClinicOpen,
   normalizeDoctorStatusInfo,
 } from "./utils/doctorStatus";
+import {
+  computeEmergencySchedule,
+  getSteppedEmergencyElapsedMs,
+} from "./utils/emergencySchedule";
 import SimpleTimePicker from "./components/SimpleTimePicker";
+import { EmergencyShiftNote } from "./components/EmergencyShiftBanner";
 
 function DoctorPanel({
   appointments,
@@ -33,6 +38,8 @@ function DoctorPanel({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [statusError, setStatusError] = useState("");
   const [updatingStatus, setUpdatingStatus] = useState(null);
+  const [emergencyBusy, setEmergencyBusy] = useState(false);
+  const [emergencyError, setEmergencyError] = useState("");
   const [busyAptId, setBusyAptId] = useState(null);
   const [prevStatusInfo, setPrevStatusInfo] = useState(statusInfo);
 
@@ -57,12 +64,13 @@ function DoctorPanel({
   }
 
   useEffect(() => {
-    const intervalMs = statusInfo.status === "busy" ? 1000 : 15000;
+    const intervalMs =
+      statusInfo.emergencyActive || statusInfo.status === "busy" ? 1000 : 15000;
     const timer = setInterval(() => {
       setNowMs(Date.now());
     }, intervalMs);
     return () => clearInterval(timer);
-  }, [statusInfo.status, statusInfo.busyUntil]);
+  }, [statusInfo.status, statusInfo.busyUntil, statusInfo.emergencyActive, statusInfo.emergencyStartedAt]);
 
   const submitDoctorStatus = async (payload, successMsg) => {
     setStatusError("");
@@ -144,6 +152,71 @@ function DoctorPanel({
     return `${mins}m ${String(secs).padStart(2, "0")}s`;
   };
 
+  const handleStartEmergency = async () => {
+    setEmergencyError("");
+    try {
+      setEmergencyBusy(true);
+      const token = localStorage.getItem("token");
+      const res = await axios.post(
+        `${BACKEND_URL}/appointments/emergency/start`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (res.data?.doctorStatus && onDoctorStatusChange) {
+        onDoctorStatusChange(normalizeDoctorStatusInfo(res.data.doctorStatus));
+      }
+      if (onAppointmentAdded) {
+        onAppointmentAdded();
+      }
+      if (onNotify) {
+        onNotify("Emergency mode activated. Affected appointments paused.", "success");
+      }
+    } catch (err) {
+      const msg = err.response?.data?.message || "Failed to start emergency";
+      setEmergencyError(msg);
+      if (onNotify) onNotify(msg, "error");
+    } finally {
+      setEmergencyBusy(false);
+    }
+  };
+
+  const handleEndEmergency = async () => {
+    setEmergencyError("");
+    try {
+      setEmergencyBusy(true);
+      const token = localStorage.getItem("token");
+      const res = await axios.post(
+        `${BACKEND_URL}/appointments/emergency/end`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (res.data?.doctorStatus && onDoctorStatusChange) {
+        onDoctorStatusChange(normalizeDoctorStatusInfo(res.data.doctorStatus));
+      }
+      if (onAppointmentAdded) {
+        onAppointmentAdded();
+      }
+      if (onNotify) {
+        onNotify("Emergency ended. Affected appointments have been rescheduled.", "success");
+      }
+    } catch (err) {
+      const msg = err.response?.data?.message || "Failed to end emergency";
+      setEmergencyError(msg);
+      if (onNotify) onNotify(msg, "error");
+    } finally {
+      setEmergencyBusy(false);
+    }
+  };
+
+  const getEmergencyElapsedClock = () => {
+    if (!statusInfo.emergencyActive || !statusInfo.emergencyStartedAt) return null;
+    const diffMs = Math.max(0, nowMs - new Date(statusInfo.emergencyStartedAt).getTime());
+    const totalSec = Math.floor(diffMs / 1000);
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${mins}m ${String(secs).padStart(2, "0")}s`;
+  };
+
   const handleMarkCompleted = async (aptId) => {
     try {
       setBusyAptId(aptId);
@@ -170,14 +243,24 @@ function DoctorPanel({
     });
   };
 
-  const now = new Date();
-  const sortedAppointments = appointments
+  const formatShortTime = (dateStr) => {
+    return new Date(dateStr).toLocaleTimeString("en-IN", {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  };
+
+  const effectiveAppointments = computeEmergencySchedule(appointments, statusInfo, {
+    nowMs,
+  });
+
+  const sortedAppointments = effectiveAppointments
     .filter(
       (apt) =>
         apt.status !== "completed" &&
         apt.status !== "cancelled" &&
         apt.status !== "expired" &&
-        new Date(apt.appointmentEnd) > now
+        new Date(apt.appointmentEnd).getTime() > nowMs
     )
     .sort(
       (a, b) => new Date(a.appointmentStart) - new Date(b.appointmentStart)
@@ -186,6 +269,11 @@ function DoctorPanel({
   const clinicOpen = isClinicOpen(nowMs);
   const effectiveBannerStatus = getEffectiveDoctorStatus(statusInfo, nowMs);
   const exactCountdown = getExactBusyCountdown();
+  const emergencyElapsedClock = getEmergencyElapsedClock();
+  const steppedEmergencyMinutes = statusInfo.emergencyActive
+    ? Math.round(getSteppedEmergencyElapsedMs(statusInfo.emergencyStartedAt, nowMs) / 60000)
+    : 0;
+  const affectedCount = sortedAppointments.filter((apt) => apt.emergencyAffected).length;
 
   return (
     <div className="panel doctor-panel">
@@ -202,7 +290,10 @@ function DoctorPanel({
           <span>
             <strong>Patient Portal View:</strong>{" "}
             {formatDoctorStatusBannerText(statusInfo, nowMs)}
-            {clinicOpen && exactCountdown && statusInfo.status === "busy" && (
+            {statusInfo.emergencyActive && emergencyElapsedClock && (
+              <span className="doctor-countdown-chip"> ({emergencyElapsedClock} elapsed)</span>
+            )}
+            {!statusInfo.emergencyActive && clinicOpen && exactCountdown && statusInfo.status === "busy" && (
               <span className="doctor-countdown-chip"> ({exactCountdown} remaining)</span>
             )}
           </span>
@@ -210,13 +301,15 @@ function DoctorPanel({
 
         <div className="status-options">
           {["free", "busy", "unavailable"].map((option) => {
-            const isCurrent = statusInfo.status === option;
-            const isSelectedTab = activeControl === option;
+            const isCurrent = statusInfo.emergencyActive
+              ? option === "busy"
+              : statusInfo.status === option;
+            const isSelectedTab = !statusInfo.emergencyActive && activeControl === option;
             return (
               <button
                 key={option}
                 type="button"
-                disabled={updatingStatus !== null}
+                disabled={updatingStatus !== null || statusInfo.emergencyActive}
                 className={`btn status-btn status-btn-${option} ${
                   isCurrent ? "active" : ""
                 } ${isSelectedTab && !isCurrent ? "selected-pending" : ""}`}
@@ -235,7 +328,7 @@ function DoctorPanel({
           })}
         </div>
 
-        {activeControl === "busy" && (
+        {!statusInfo.emergencyActive && activeControl === "busy" && (
           <form className="status-config-panel status-config-busy" onSubmit={handleConfirmBusy}>
             <div className="status-config-fields">
               <label className="status-config-label">
@@ -278,7 +371,7 @@ function DoctorPanel({
           </form>
         )}
 
-        {activeControl === "unavailable" && (
+        {!statusInfo.emergencyActive && activeControl === "unavailable" && (
           <form
             className="status-config-panel status-config-unavailable"
             onSubmit={handleConfirmUnavailable}
@@ -336,6 +429,76 @@ function DoctorPanel({
         {statusError && <p className="error-msg">{statusError}</p>}
       </div>
 
+      {/* Emergency Patient Control */}
+      <div className={`card emergency-control-card ${statusInfo.emergencyActive ? "is-active" : ""}`}>
+        <div className="emergency-control-header">
+          <div>
+            <h2>Emergency Patient Mode</h2>
+            <p className="emergency-control-desc">
+              {statusInfo.emergencyActive
+                ? "Emergency examination is in progress. Overlapping appointments shift dynamically every 2 minutes until you mark Emergency Over."
+                : "If an emergency patient arrives, click Emergency to pause the current slot and automatically shift overlapping appointments when finished."}
+            </p>
+          </div>
+          {!statusInfo.emergencyActive ? (
+            <button
+              type="button"
+              className="btn btn-emergency"
+              disabled={emergencyBusy}
+              onClick={handleStartEmergency}
+            >
+              {emergencyBusy ? (
+                <>
+                  <span className="nit-spinner" />
+                  Starting...
+                </>
+              ) : (
+                "🚨 Emergency"
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-emergency-over"
+              disabled={emergencyBusy}
+              onClick={handleEndEmergency}
+            >
+              {emergencyBusy ? (
+                <>
+                  <span className="nit-spinner" />
+                  Updating Schedule...
+                </>
+              ) : (
+                "✅ Emergency Over"
+              )}
+            </button>
+          )}
+        </div>
+
+        {statusInfo.emergencyActive && (
+          <div className="emergency-live-stats">
+            <div className="emergency-stat-pill">
+              <span className="emergency-stat-label">Started:</span>{" "}
+              <strong>{formatShortTime(statusInfo.emergencyStartedAt)}</strong>
+            </div>
+            <div className="emergency-stat-pill">
+              <span className="emergency-stat-label">Elapsed:</span>{" "}
+              <strong>{emergencyElapsedClock}</strong>
+            </div>
+            <div className="emergency-stat-pill">
+              <span className="emergency-stat-label">Dynamic 2-min Shift:</span>{" "}
+              <strong>+{steppedEmergencyMinutes} min</strong>
+            </div>
+            <div className="emergency-stat-pill">
+              <span className="emergency-stat-label">Affected Appointments:</span>{" "}
+              <strong>{affectedCount}</strong>
+            </div>
+          </div>
+        )}
+
+        {emergencyError && <p className="error-msg">{emergencyError}</p>}
+      </div>
+
       {/* Appointment List */}
       <div className="card">
         <h2>All Appointments</h2>
@@ -344,13 +507,14 @@ function DoctorPanel({
         ) : (
           <div className="appointment-list">
             {sortedAppointments.map((apt) => (
-              <div key={apt._id} className={`appointment-card status-${apt.status}`}>
+              <div key={apt._id} className={`appointment-card status-${apt.status}${apt.emergencyAffected ? " emergency-shifted-card" : ""}`}>
                 <div className="apt-time">
                   <span className="apt-label">Start:</span> {formatTime(apt.appointmentStart)}
                 </div>
                 <div className="apt-time">
                   <span className="apt-label">End:</span> {formatTime(apt.appointmentEnd)}
                 </div>
+                <EmergencyShiftNote appointment={apt} prefix="Emergency shift:" />
                 {apt.patient && (
                   <div className="patient-details">
                     <div>

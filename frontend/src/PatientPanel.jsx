@@ -10,7 +10,9 @@ import {
   isClinicOpen,
   normalizeDoctorStatusInfo,
 } from "./utils/doctorStatus";
+import { computeEmergencySchedule } from "./utils/emergencySchedule";
 import SimpleTimePicker from "./components/SimpleTimePicker";
+import EmergencyShiftBanner, { EmergencyShiftNote } from "./components/EmergencyShiftBanner";
 
 const DEFAULT_APPOINTMENT_DURATION = 10;
 const TREATMENT_DURATION_OPTIONS = [10, 15, 20, 25, 30, 35, 40, 45];
@@ -64,20 +66,42 @@ const getDefaultBookingDateString = () => {
   return formatDateInputValue(candidate);
 };
 
-export function DentalHeroSection({ lang = "en" }) {
+export function DentalHeroSection({ lang = "en", loggedIn = false, onOpenLogin }) {
   return (
-    <div className="nit-news-bar" id="dental-clinic">
-      <div className="nit-container nit-news-inner">
-        <div className="nit-news-label">
-          {lang === "hi" ? "ताज़ा समाचार" : "Latest News"}
+    <>
+      {!loggedIn && (
+        <div className="nit-login-notice-banner" role="region" aria-label="Login notice">
+          <div className="nit-container nit-login-notice-inner">
+            <span className="nit-login-notice-text">
+              {lang === "hi"
+                ? "अपनी वर्तमान और पिछली अपॉइंटमेंट देखने के लिए लॉगिन करें।"
+                : "Login to see your current and previous appointments."}
+            </span>
+            {onOpenLogin && (
+              <button
+                type="button"
+                className="nit-login-notice-btn"
+                onClick={onOpenLogin}
+              >
+                {lang === "hi" ? "लॉगिन करें" : "Login"}
+              </button>
+            )}
+          </div>
         </div>
-        <div className="nit-news-marquee-wrap">
-          <div className="nit-news-marquee">
-            Dental OPD (Dr. Richa Passi) is open for online OPD slot booking (10-min initial visit; custom duration for ongoing treatments) • Please carry your valid NIT Kurukshetra Medical dairy • Mark &ldquo;I&apos;m Here&rdquo; 5 minutes before your scheduled slot • Emergency dental care available during Health Centre working hours • &nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp; Dental OPD (Dr. Richa Passi) is open for online OPD slot booking • Please carry your valid NIT Kurukshetra Medical dairy •
+      )}
+      <div className="nit-news-bar" id="dental-clinic">
+        <div className="nit-container nit-news-inner">
+          <div className="nit-news-label">
+            {lang === "hi" ? "ताज़ा समाचार" : "Latest News"}
+          </div>
+          <div className="nit-news-marquee-wrap">
+            <div className="nit-news-marquee">
+              Dental OPD (Dr. Richa Passi) is open for online OPD slot booking (10-min initial visit; custom duration for ongoing treatments) • Please carry your valid NIT Kurukshetra Medical dairy • Mark &ldquo;I&apos;m Here&rdquo; 5 minutes before your scheduled slot • Emergency dental care available during Health Centre working hours • &nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp; Dental OPD (Dr. Richa Passi) is open for online OPD slot booking • Please carry your valid NIT Kurukshetra Medical dairy •
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -238,12 +262,18 @@ function PatientPanel({
   const doctorStatusInfo = normalizeDoctorStatusInfo(doctorStatus);
 
   useEffect(() => {
-    const intervalMs = doctorStatusInfo.status === "busy" ? 1000 : 15000;
+    const intervalMs =
+      doctorStatusInfo.emergencyActive || doctorStatusInfo.status === "busy" ? 1000 : 15000;
     const timer = setInterval(() => {
       setCurrentTime(Date.now());
     }, intervalMs);
     return () => clearInterval(timer);
-  }, [doctorStatusInfo.status, doctorStatusInfo.busyUntil]);
+  }, [
+    doctorStatusInfo.status,
+    doctorStatusInfo.busyUntil,
+    doctorStatusInfo.emergencyActive,
+    doctorStatusInfo.emergencyStartedAt,
+  ]);
 
   const formatShortTime = (dateStr) => {
     return new Date(dateStr).toLocaleTimeString("en-IN", {
@@ -252,14 +282,18 @@ function PatientPanel({
     });
   };
 
+  const effectiveAppointments = computeEmergencySchedule(appointments, doctorStatusInfo, {
+    nowMs: currentTime,
+  });
+
   // Active (non-completed, non-cancelled, non-expired) appointments on the selected date
-  const bookedOnDate = appointments.filter((apt) => {
+  const bookedOnDate = effectiveAppointments.filter((apt) => {
     if (
       !selectedDate ||
       apt.status === "cancelled" ||
       apt.status === "completed" ||
       apt.status === "expired" ||
-      new Date(apt.appointmentEnd) <= new Date()
+      new Date(apt.appointmentEnd).getTime() <= currentTime
     ) {
       return false;
     }
@@ -739,14 +773,13 @@ function PatientPanel({
     return currentTime >= fiveMinBefore && currentTime <= endTime;
   };
 
-  const now = new Date();
-  const sortedAppointments = appointments
+  const sortedAppointments = effectiveAppointments
     .filter(
       (apt) =>
         apt.status !== "completed" &&
         apt.status !== "cancelled" &&
         apt.status !== "expired" &&
-        new Date(apt.appointmentEnd) > now
+        new Date(apt.appointmentEnd).getTime() > currentTime
     )
     .sort(
       (a, b) => new Date(a.appointmentStart) - new Date(b.appointmentStart)
@@ -755,6 +788,10 @@ function PatientPanel({
   const myAppointments = loggedIn && currentUserId
     ? sortedAppointments.filter((apt) => apt.patient?._id === currentUserId)
     : [];
+
+  const emergencyShiftedAppointments = myAppointments.filter(
+    (apt) => apt.emergencyAffected
+  );
 
   const arrivalPromptAppointments = myAppointments.filter(canMarkArrived);
 
@@ -781,7 +818,7 @@ function PatientPanel({
           <span className="status-dot" />
           <span>
             <strong>Dr. Richa Passi (Dentist) Status:</strong>{" "}
-            {clinicOpen && doctorStatusInfo.status === "busy"
+            {clinicOpen && doctorStatusInfo.status === "busy" && !doctorStatusInfo.emergencyActive
               ? "Busy — Currently in a consultation"
               : formatDoctorStatusBannerText(doctorStatusInfo, currentTime)}
           </span>
@@ -793,6 +830,12 @@ function PatientPanel({
           </div>
         )}
       </div>
+
+      {/* Emergency Shift Notification Banner — shown ONLY to affected patients */}
+      {loggedIn &&
+        emergencyShiftedAppointments.map((apt) => (
+          <EmergencyShiftBanner key={`emergency-shift-${apt._id}`} appointment={apt} />
+        ))}
 
       {/* "Are you here?" Arrival Prompt — shown from 5 min before appointment */}
       {loggedIn &&
@@ -863,13 +906,19 @@ function PatientPanel({
               {myAppointments.map((apt) => {
                 const isBusy = busyAptId === apt._id;
                 return (
-                  <div key={apt._id} className={`appointment-card status-${apt.status}`}>
+                  <div
+                    key={apt._id}
+                    className={`appointment-card status-${apt.status}${
+                      apt.emergencyAffected ? " emergency-shifted-card" : ""
+                    }`}
+                  >
                     <div className="apt-time">
                       <span className="apt-label">Start:</span> {formatTime(apt.appointmentStart)}
                     </div>
                     <div className="apt-time">
                       <span className="apt-label">End:</span> {formatTime(apt.appointmentEnd)}
                     </div>
+                    <EmergencyShiftNote appointment={apt} />
                     <div className="apt-meta">
                       <span className={`status-badge ${apt.status}`}>{apt.status}</span>
                       <div className="apt-actions">

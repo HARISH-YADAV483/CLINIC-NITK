@@ -51,6 +51,18 @@ const patientschema = new mongoose.Schema({
     type: String,
     default: null,
   },
+  emergencyActive: {
+    type: Boolean,
+    default: false,
+  },
+  emergencyStartedAt: {
+    type: Date,
+    default: null,
+  },
+  emergencyEndedAt: {
+    type: Date,
+    default: null,
+  },
 });
 
 export const patientmodel = mongoose.model("patient", patientschema);
