@@ -1,7 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import { BACKEND_URL } from "./config";
 import { formatDobDisplay } from "./utils/dob";
+import { formatGenderDisplay } from "./utils/gender";
 import {
   BUSY_DURATION_OPTIONS,
   formatDoctorStatusBannerText,
@@ -42,6 +43,14 @@ function DoctorPanel({
   const [emergencyError, setEmergencyError] = useState("");
   const [busyAptId, setBusyAptId] = useState(null);
   const [prevStatusInfo, setPrevStatusInfo] = useState(statusInfo);
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [historyPatient, setHistoryPatient] = useState(null);
+  const [historySourceAptId, setHistorySourceAptId] = useState(null);
+  const [historyAppointments, setHistoryAppointments] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [historyTab, setHistoryTab] = useState("previous");
+  const historyRequestIdRef = useRef(0);
 
   if (
     prevStatusInfo.status !== statusInfo.status ||
@@ -62,7 +71,79 @@ function DoctorPanel({
       setUnavailableTo(statusInfo.unavailableTo);
     }
   }
+  useEffect(() => {
+    if (!historyModalOpen) return;
 
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyPaddingRight = document.body.style.paddingRight;
+    const scrollbarWidth =
+      window.innerWidth - document.documentElement.clientWidth;
+
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    if (scrollbarWidth > 0) {
+      document.body.style.paddingRight = `${scrollbarWidth}px`;
+    }
+
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setHistoryModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.paddingRight = prevBodyPaddingRight;
+    };
+  }, [historyModalOpen]);
+
+  const fetchPatientHistory = async (patientId) => {
+    if (!patientId) return;
+    const requestId = ++historyRequestIdRef.current;
+    setHistoryModalOpen(true);
+    setHistoryAppointments([]);
+    setHistoryError("");
+    setHistoryTab("previous");
+    setHistoryLoading(true);
+
+    try {
+      const token = localStorage.getItem("token");
+      const res = await axios.get(`${BACKEND_URL}/appointments/history/${patientId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (requestId !== historyRequestIdRef.current) return;
+      if (res.data?.patient) {
+        setHistoryPatient(res.data.patient);
+      }
+      setHistoryAppointments(
+        Array.isArray(res.data?.appointments) ? res.data.appointments : []
+      );
+    } catch (err) {
+      if (requestId !== historyRequestIdRef.current) return;
+      const msg = err.response?.data?.message || "Failed to load patient history";
+      setHistoryError(msg);
+      if (onNotify) onNotify(msg, "error");
+    } finally {
+      if (requestId === historyRequestIdRef.current) {
+        setHistoryLoading(false);
+      }
+    }
+  };
+
+  const handleOpenPatientHistory = (apt) => {
+    if (!apt.patient?._id) return;
+    setHistoryPatient(apt.patient);
+    setHistorySourceAptId(apt._id);
+    fetchPatientHistory(apt.patient._id);
+  };
+
+  const handleClosePatientHistory = () => {
+    historyRequestIdRef.current += 1;
+    setHistoryModalOpen(false);
+  };
   useEffect(() => {
     const intervalMs =
       statusInfo.emergencyActive || statusInfo.status === "busy" ? 1000 : 15000;
@@ -274,6 +355,53 @@ function DoctorPanel({
     ? Math.round(getSteppedEmergencyElapsedMs(statusInfo.emergencyStartedAt, nowMs) / 60000)
     : 0;
   const affectedCount = sortedAppointments.filter((apt) => apt.emergencyAffected).length;
+
+  const getHistoryCategory = (apt) => {
+    if (apt.status === "completed") return "completed";
+    if (apt.status === "expired") return "expired";
+    if (new Date(apt.appointmentEnd).getTime() <= nowMs) return "expired";
+    return "upcoming";
+  };
+
+  const visibleHistoryAppointments = historyAppointments.filter(
+    (apt) => apt.status !== "cancelled"
+  );
+
+  const historyWithSchedule = computeEmergencySchedule(visibleHistoryAppointments, statusInfo, {
+    nowMs,
+  }).sort((a, b) => new Date(b.appointmentStart) - new Date(a.appointmentStart));
+
+  const previousHistory = historyWithSchedule.filter(
+    (apt) => getHistoryCategory(apt) !== "upcoming"
+  );
+  const completedHistory = historyWithSchedule.filter(
+    (apt) => getHistoryCategory(apt) === "completed"
+  );
+  const expiredHistory = historyWithSchedule.filter(
+    (apt) => getHistoryCategory(apt) === "expired"
+  );
+  const upcomingHistory = historyWithSchedule
+    .filter((apt) => getHistoryCategory(apt) === "upcoming")
+    .sort((a, b) => new Date(a.appointmentStart) - new Date(b.appointmentStart));
+
+  const displayedHistory =
+    historyTab === "previous"
+      ? previousHistory
+      : historyTab === "completed"
+        ? completedHistory
+        : historyTab === "expired"
+          ? expiredHistory
+          : historyTab === "upcoming"
+            ? upcomingHistory
+            : historyWithSchedule;
+
+  const getHistoryEmptyMessage = () => {
+    if (historyTab === "previous") return "No previous appointments found for this patient.";
+    if (historyTab === "completed") return "No completed appointments found.";
+    if (historyTab === "expired") return "No expired appointments found.";
+    if (historyTab === "upcoming") return "No upcoming appointments found.";
+    return "No appointments found for this patient.";
+  };
 
   return (
     <div className="panel doctor-panel">
@@ -514,12 +642,22 @@ function DoctorPanel({
                 <div className="apt-time">
                   <span className="apt-label">End:</span> {formatTime(apt.appointmentEnd)}
                 </div>
+                {apt.disease && (
+                  <div className="apt-disease">
+                    <span className="apt-label">Problem / Disease:</span> {apt.disease}
+                  </div>
+                )}
                 <EmergencyShiftNote appointment={apt} prefix="Emergency shift:" />
                 {apt.patient && (
                   <div className="patient-details">
                     <div>
                       <span className="apt-label">Patient:</span> {apt.patient.patientname}
                     </div>
+                    {apt.patient.gender && (
+                      <div>
+                        <span className="apt-label">Gender:</span> {formatGenderDisplay(apt.patient.gender)}
+                      </div>
+                    )}
                     <div>
                       <span className="apt-label">Contact:</span> {apt.patient.contact}
                     </div>
@@ -533,35 +671,246 @@ function DoctorPanel({
                         <span className="apt-label">Roll No:</span> {apt.patient.rollnumber}
                       </div>
                     )}
+                    
                   </div>
                 )}
                 <div className="apt-meta">
                   <span className={`status-badge ${apt.status}`}>
                     {apt.status === "arrived" ? "ARRIVED — Waiting" : apt.status}
                   </span>
-                  {apt.status !== "completed" && (
+                  <div className="apt-actions">
                     <button
                       type="button"
-                      className="btn btn-success btn-sm"
-                      disabled={busyAptId === apt._id}
-                      onClick={() => handleMarkCompleted(apt._id)}
+                      className="btn btn-secondary btn-sm"
+                      disabled={!apt.patient?._id}
+                      onClick={() => handleOpenPatientHistory(apt)}
                     >
-                      {busyAptId === apt._id ? (
-                        <>
-                          <span className="nit-spinner" />
-                          Updating...
-                        </>
-                      ) : (
-                        "Mark Completed"
-                      )}
+                      Patient History
                     </button>
-                  )}
+                    {apt.status !== "completed" && (
+                      <button
+                        type="button"
+                        className="btn btn-success btn-sm"
+                        disabled={busyAptId === apt._id}
+                        onClick={() => handleMarkCompleted(apt._id)}
+                      >
+                        {busyAptId === apt._id ? (
+                          <>
+                            <span className="nit-spinner" />
+                            Updating...
+                          </>
+                        ) : (
+                          "Mark Completed"
+                        )}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}
           </div>
         )}
       </div>
+
+      {historyModalOpen && (
+        <div
+          className="history-modal-backdrop"
+          role="presentation"
+          onClick={handleClosePatientHistory}
+        >
+          <div
+            className="history-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="patient-history-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="history-modal-header">
+              <div>
+                <h2 id="patient-history-modal-title">
+                  Patient Appointment History
+                </h2>
+                {historyPatient && (
+                  <p className="history-modal-subtitle">
+                    {historyPatient.patientname || "Patient"}
+                    {historyPatient.gender ? ` • ${formatGenderDisplay(historyPatient.gender)}` : ""}
+                    {historyPatient.rollnumber ? ` • Roll #${historyPatient.rollnumber}` : ""}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                className="history-modal-close"
+                aria-label="Close patient history"
+                onClick={handleClosePatientHistory}
+              >
+                ✕
+              </button>
+            </div>
+
+            {historyPatient && (
+              <div className="history-patient-summary">
+                <div className="history-summary-item">
+                  <span className="history-summary-label">Patient</span>
+                  <span className="history-summary-value">
+                    {historyPatient.patientname || "—"}
+                  </span>
+                </div>
+                <div className="history-summary-item">
+                  <span className="history-summary-label">Gender</span>
+                  <span className="history-summary-value">
+                    {formatGenderDisplay(historyPatient.gender) || "Not provided"}
+                  </span>
+                </div>
+                <div className="history-summary-item">
+                  <span className="history-summary-label">Contact</span>
+                  <span className="history-summary-value">
+                    {historyPatient.contact ?? "—"}
+                  </span>
+                </div>
+                <div className="history-summary-item">
+                  <span className="history-summary-label">DOB</span>
+                  <span className="history-summary-value">
+                    {historyPatient.dob ? formatDobDisplay(historyPatient.dob) : "—"}
+                  </span>
+                </div>
+                <div className="history-summary-item">
+                  <span className="history-summary-label">Roll No</span>
+                  <span className="history-summary-value">
+                    {historyPatient.rollnumber || "Not provided"}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="history-modal-body">
+              {historyLoading ? (
+                <div className="nit-loading-state">
+                  <span className="nit-spinner-lg" />
+                  <span>Loading patient appointment history...</span>
+                </div>
+              ) : historyError ? (
+                <div className="profile-error-box">
+                  <p className="error-msg">{historyError}</p>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => fetchPatientHistory(historyPatient?._id)}
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="profile-filter-tabs history-filter-tabs">
+                    {[
+                      { id: "previous", label: `Previous (${previousHistory.length})`, cls: "" },
+                      { id: "completed", label: `Completed (${completedHistory.length})`, cls: "tab-completed" },
+                      { id: "expired", label: `Expired (${expiredHistory.length})`, cls: "tab-expired" },
+                      { id: "upcoming", label: `Upcoming (${upcomingHistory.length})`, cls: "tab-current" },
+                      { id: "all", label: `All (${historyWithSchedule.length})`, cls: "" },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        className={`profile-tab-btn ${tab.cls}${
+                          historyTab === tab.id ? " active" : ""
+                        }`}
+                        onClick={() => setHistoryTab(tab.id)}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {displayedHistory.length === 0 ? (
+                    <p className="empty-msg">{getHistoryEmptyMessage()}</p>
+                  ) : (
+                    <div className="history-appointment-list">
+                      {displayedHistory.map((apt) => {
+                        const category = getHistoryCategory(apt);
+                        const statusClass =
+                          category === "upcoming"
+                            ? apt.status === "arrived"
+                              ? "arrived"
+                              : "scheduled"
+                            : category;
+                        const statusLabel =
+                          category === "upcoming"
+                            ? apt.status === "arrived"
+                              ? "Upcoming • Arrived"
+                              : "Upcoming • Scheduled"
+                            : category === "completed"
+                              ? "Completed"
+                              : "Expired";
+                        const durationMins = apt.durationMinutes || 10;
+
+                        return (
+                          <div
+                            key={apt._id}
+                            className={`appointment-card status-${statusClass}${
+                              apt.emergencyAffected && category === "upcoming"
+                                ? " emergency-shifted-card"
+                                : ""
+                            }`}
+                          >
+                            <div className="apt-card-top">
+                              <div className="history-card-badges">
+                                <span className={`status-badge ${statusClass}`}>
+                                  {statusLabel}
+                                </span>
+                                <span className="history-visit-pill">
+                                  {apt.isOngoingTreatment
+                                    ? `Treatment (${durationMins} min)`
+                                    : `First Visit (${durationMins} min)`}
+                                </span>
+                                {apt._id === historySourceAptId && (
+                                  <span className="history-current-tag">Selected Slot</span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="apt-time">
+                              <span className="apt-label">Start:</span>{" "}
+                              {formatTime(apt.appointmentStart)}
+                            </div>
+                            <div className="apt-time">
+                              <span className="apt-label">End:</span>{" "}
+                              {formatTime(apt.appointmentEnd)}
+                            </div>
+                            {apt.disease && (
+                              <div className="apt-disease">
+                                <span className="apt-label">Problem / Disease:</span> {apt.disease}
+                              </div>
+                            )}
+                            {apt.emergencyAffected && apt.originalAppointmentStart && (
+                              <EmergencyShiftNote
+                                appointment={apt}
+                                prefix={
+                                  category === "upcoming" ? "Emergency shift:" : "Shifted:"
+                                }
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="history-modal-footer">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleClosePatientHistory}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

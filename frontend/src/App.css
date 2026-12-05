@@ -960,6 +960,14 @@ select:focus {
   margin-bottom: 2px;
 }
 
+.apt-disease {
+  font-size: 0.88rem;
+  color: #334155;
+  margin-top: 4px;
+  margin-bottom: 2px;
+  word-break: break-word;
+}
+
 .apt-label {
   font-weight: 700;
   color: #111827;
@@ -1913,6 +1921,70 @@ select:focus {
   font-size: 0.85rem;
 }
 
+.problem-option-box {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.problem-option-header {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.problem-required-mark {
+  color: #b31b1b;
+}
+
+.problem-options-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.problem-option-btn {
+  padding: 7px 12px;
+  border-radius: 4px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.problem-option-btn:hover:not(:disabled) {
+  border-color: #b31b1b;
+  color: #b31b1b;
+  background: #fef2f2;
+}
+
+.problem-option-btn.active {
+  background: #b31b1b;
+  border-color: #b31b1b;
+  color: #ffffff;
+}
+
+.problem-option-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.problem-other-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #334155;
+}
+
 /* ---- Responsive ---- */
 @media (max-width: 960px) {
   .nit-portal-grid {
@@ -2102,4 +2174,225 @@ select:focus {
   color: #991b1b;
   font-size: 0.82rem;
   font-weight: 600;
+}
+
+/* ---- Doctor Patient History Modal ---- */
+.history-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 9998;
+  overscroll-behavior: contain;
+}
+
+.history-modal {
+  width: 100%;
+  max-width: 760px;
+  max-height: 88vh;
+  background: #ffffff;
+  border-radius: 8px;
+  border-top: 4px solid #b31b1b;
+  box-shadow: 0 20px 45px rgba(15, 23, 42, 0.28);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.history-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.history-modal-header h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  color: #111827;
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.history-modal-subtitle {
+  margin: 4px 0 0;
+  font-size: 0.88rem;
+  color: #475569;
+  font-weight: 600;
+}
+
+.history-modal-close {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  border-radius: 4px;
+  width: 32px;
+  height: 32px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.history-modal-close:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.history-patient-summary {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 22px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.history-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.history-summary-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.history-summary-value {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #111827;
+  word-break: break-word;
+}
+
+.history-modal-body {
+  padding: 16px 22px;
+  overflow-y: auto;
+  flex: 1;
+  overscroll-behavior: contain;
+}
+
+.history-filter-tabs {
+  margin-bottom: 14px;
+}
+
+.history-appointment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.history-card-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history-visit-pill {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: #334155;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.history-current-tag {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.history-modal-footer {
+  padding: 12px 22px;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 680px) {
+  .history-modal-backdrop {
+    padding: 10px;
+  }
+
+  .history-patient-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px 16px;
+  }
+
+  .history-modal-header,
+  .history-modal-body,
+  .history-modal-footer {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+/* ---- Expired Appointment Prompt Notification Banner ---- */
+.expired-prompt-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  background: #fff7ed;
+  border: 1px solid #fb923c;
+  border-left: 5px solid #ea580c;
+  color: #7c2d12;
+  padding: 14px 18px;
+  border-radius: 6px;
+  margin-bottom: 18px;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.08);
+}
+
+.expired-prompt-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1 1 320px;
+}
+
+.expired-prompt-icon {
+  font-size: 1.25rem;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.expired-prompt-text {
+  flex: 1;
+}
+
+.expired-prompt-error {
+  margin-top: 8px;
+  margin-bottom: 0;
+}
+
+.expired-prompt-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }

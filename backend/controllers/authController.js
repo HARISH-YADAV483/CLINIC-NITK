@@ -58,9 +58,18 @@ const parseNumericContact = (contact) => {
   return Number.isSafeInteger(num) ? num : null;
 };
 
+const ALLOWED_GENDERS = ["male", "female", "other"];
+
+export const normalizeGender = (rawGender) => {
+  if (rawGender === undefined || rawGender === null) return null;
+  const normalized = String(rawGender).trim().toLowerCase();
+  return ALLOWED_GENDERS.includes(normalized) ? normalized : null;
+};
+
 const formatAuthUser = (user) => ({
   userId: user._id,
   username: user.patientname,
+  gender: user.gender || null,
   role: user.role,
   contact: user.contact,
   dob: user.dob,
@@ -74,15 +83,20 @@ const signAuthToken = (user) =>
 
 export const register = async (req, res) => {
   try {
-    const { username, password, contact, dob, rollnumber } = req.body;
+    const { username, password, contact, dob, rollnumber, gender } = req.body;
 
-    if (!username || contact === undefined || contact === null || String(contact).trim() === "" || !dob) {
-      return res.status(400).json({ message: "Username, contact number and DOB (DDMMYYYY) are required" });
+    if (!username || contact === undefined || contact === null || String(contact).trim() === "" || !dob || !gender) {
+      return res.status(400).json({ message: "Username, gender, contact number and DOB (DDMMYYYY) are required" });
     }
 
     const trimmedUsername = String(username).trim();
     if (!trimmedUsername) {
       return res.status(400).json({ message: "Username is required" });
+    }
+
+    const normalizedGender = normalizeGender(gender);
+    if (!normalizedGender) {
+      return res.status(400).json({ message: "Invalid gender. Must be male, female, or other" });
     }
 
     const numericContact = parseNumericContact(contact);
@@ -112,6 +126,7 @@ export const register = async (req, res) => {
 
     const userData = {
       patientname: trimmedUsername,
+      gender: normalizedGender,
       role: "patient",
       contact: numericContact,
       dob: normalizedDob,
@@ -260,7 +275,7 @@ export const getMe = async (req, res) => {
 
 export const updateMe = async (req, res) => {
   try {
-    const { username, contact, dob, rollnumber } = req.body;
+    const { username, contact, dob, rollnumber, gender } = req.body;
 
     const trimmedUsername = username !== undefined ? String(username).trim() : "";
     if (!trimmedUsername) {
@@ -277,6 +292,22 @@ export const updateMe = async (req, res) => {
       normalizedDob = normalizeDob(dob);
       if (!normalizedDob) {
         return res.status(400).json({ message: "Invalid DOB. Please use DDMMYYYY format" });
+      }
+    }
+
+    let normalizedGender;
+    let clearGender = false;
+    if (gender !== undefined) {
+      if (gender === null || String(gender).trim() === "") {
+        if (req.user.role === "patient") {
+          return res.status(400).json({ message: "Gender is required (male, female, or other)" });
+        }
+        clearGender = true;
+      } else {
+        normalizedGender = normalizeGender(gender);
+        if (!normalizedGender) {
+          return res.status(400).json({ message: "Invalid gender. Must be male, female, or other" });
+        }
       }
     }
 
@@ -297,7 +328,14 @@ export const updateMe = async (req, res) => {
     if (normalizedDob) {
       setFields.dob = normalizedDob;
     }
+    if (normalizedGender) {
+      setFields.gender = normalizedGender;
+    }
     const updateQuery = { $set: setFields };
+    const unsetFields = {};
+    if (clearGender) {
+      unsetFields.gender = 1;
+    }
 
     if (rollnumber !== undefined && rollnumber !== null && String(rollnumber).trim() !== "") {
       const numericRoll = Number(rollnumber);
@@ -306,7 +344,11 @@ export const updateMe = async (req, res) => {
       }
       setFields.rollnumber = numericRoll;
     } else {
-      updateQuery.$unset = { rollnumber: 1 };
+      unsetFields.rollnumber = 1;
+    }
+
+    if (Object.keys(unsetFields).length > 0) {
+      updateQuery.$unset = unsetFields;
     }
 
     const updated = await patientmodel

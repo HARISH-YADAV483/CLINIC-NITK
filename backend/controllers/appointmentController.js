@@ -1,7 +1,31 @@
+import mongoose from "mongoose";
+import jwt from "jsonwebtoken";
 import { appoitmentmodel } from "../models/appoitments.js";
 import { patientmodel } from "../models/patientmodel.js";
 import { formatDoctorStatus } from "./authController.js";
 import { computeEmergencySchedule, getIstDateKey } from "../utils/emergencySchedule.js";
+
+const PATIENT_PUBLIC_FIELDS = "patientname gender contact dob rollnumber";
+const MAX_DISEASE_LENGTH = 200;
+
+const getOptionalUserFromReq = (req) => {
+  try {
+    const header = req.headers?.authorization;
+    if (!header || !header.startsWith("Bearer ")) return null;
+    const token = header.split(" ")[1];
+    if (!token || !process.env.JWT_SECRET) return null;
+    return jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    return null;
+  }
+};
+
+const stripDiseaseForBroadcast = (apt) => {
+  if (!apt) return apt;
+  const obj = typeof apt.toObject === "function" ? apt.toObject() : { ...apt };
+  delete obj.disease;
+  return obj;
+};
 
 const getDoctorEmergencyState = async () =>
   patientmodel
@@ -35,9 +59,9 @@ export const expirePastAppointments = async (io = null) => {
   if (io) {
     const updatedList = await appoitmentmodel
       .find({ _id: { $in: ids } })
-      .populate("patient", "patientname contact dob rollnumber");
+      .populate("patient", PATIENT_PUBLIC_FIELDS);
     for (const updated of updatedList) {
-      io.emit("appointmentUpdated", updated);
+      io.emit("appointmentUpdated", stripDiseaseForBroadcast(updated));
     }
   }
 
@@ -61,9 +85,36 @@ export const getAllAppointments = async (req, res) => {
         status: { $nin: ["completed", "cancelled", "expired"] },
         appointmentEnd: { $gt: minEnd },
       })
-      .populate("patient", "patientname contact dob rollnumber")
+      .populate("patient", PATIENT_PUBLIC_FIELDS)
       .sort({ appointmentStart: 1 });
-    res.json(appointments);
+
+    const requester = getOptionalUserFromReq(req);
+    const isDoctorRequester = requester?.role === "doctor";
+    let requesterPatientIds = null;
+
+    if (!isDoctorRequester && requester?.id) {
+      const reqUser = await patientmodel.findById(requester.id).select("contact");
+      if (reqUser?.contact !== undefined && reqUser?.contact !== null) {
+        const matching = await patientmodel.find({ contact: reqUser.contact }).select("_id");
+        requesterPatientIds = new Set(matching.map((p) => String(p._id)));
+      } else {
+        requesterPatientIds = new Set();
+      }
+      requesterPatientIds.add(String(requester.id));
+    }
+
+    const sanitizedAppointments = appointments.map((apt) => {
+      const obj = typeof apt?.toObject === "function" ? apt.toObject() : { ...apt };
+      const aptPatientId = String(obj.patient?._id || obj.patient || "");
+      const canViewDisease =
+        isDoctorRequester || Boolean(requesterPatientIds && requesterPatientIds.has(aptPatientId));
+      if (!canViewDisease) {
+        delete obj.disease;
+      }
+      return obj;
+    });
+
+    res.json(sanitizedAppointments);
   } catch (error) {
     res.status(500).json({ message: error.message || "Server error" });
   }
@@ -89,12 +140,51 @@ export const getMyAppointments = async (req, res) => {
 
     const appointments = await appoitmentmodel
       .find({ patient: { $in: patientIds } })
-      .populate("patient", "patientname contact dob rollnumber")
+      .populate("patient", PATIENT_PUBLIC_FIELDS)
       .sort({ appointmentStart: -1 });
 
     res.json(appointments);
   } catch (error) {
     console.error("Get my appointments error:", error);
+    res.status(500).json({ message: error.message || "Server error" });
+  }
+};
+
+// GET appointment history (excluding cancelled) for a specific patient (doctor only)
+export const getPatientHistory = async (req, res) => {
+  try {
+    if (req.user.role !== "doctor") {
+      return res.status(403).json({ message: "Only doctors can view patient history" });
+    }
+
+    const { patientId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(patientId)) {
+      return res.status(400).json({ message: "Invalid patient ID" });
+    }
+
+    await expirePastAppointments(req.app.get("io"));
+
+    const patient = await patientmodel
+      .findById(patientId)
+      .select(PATIENT_PUBLIC_FIELDS);
+
+    if (!patient) {
+      return res.status(404).json({ message: "Patient not found" });
+    }
+
+    const appointments = (
+      await appoitmentmodel
+        .find({ patient: patient._id, status: { $ne: "cancelled" } })
+        .populate("patient", PATIENT_PUBLIC_FIELDS)
+        .sort({ appointmentStart: -1 })
+    ).filter((apt) => apt?.status !== "cancelled");
+
+    res.json({
+      patient,
+      appointments,
+    });
+  } catch (error) {
+    console.error("Get patient history error:", error);
     res.status(500).json({ message: error.message || "Server error" });
   }
 };
@@ -115,10 +205,21 @@ export const createAppointment = async (req, res) => {
   try {
     await expirePastAppointments(req.app.get("io"));
 
-    const { patientId, appointmentStart, status, isOngoingTreatment, durationMinutes } = req.body;
+    const { patientId, appointmentStart, status, isOngoingTreatment, durationMinutes, disease } =
+      req.body;
 
     if (!appointmentStart) {
       return res.status(400).json({ message: "appointmentStart is required" });
+    }
+
+    const normalizedDisease = typeof disease === "string" ? disease.trim() : "";
+    if (req.user?.role !== "doctor" && !normalizedDisease) {
+      return res.status(400).json({ message: "Please select or describe your dental problem" });
+    }
+    if (normalizedDisease.length > MAX_DISEASE_LENGTH) {
+      return res.status(400).json({
+        message: `Problem description must be ${MAX_DISEASE_LENGTH} characters or less`,
+      });
     }
 
     const start = new Date(appointmentStart);
@@ -217,6 +318,7 @@ export const createAppointment = async (req, res) => {
       appointmentStart: start,
       appointmentEnd: end,
       durationMinutes: effectiveDuration,
+      disease: normalizedDisease,
       isOngoingTreatment: ongoingTreatment,
       status: status || "scheduled",
     };
@@ -236,13 +338,13 @@ export const createAppointment = async (req, res) => {
     const appointment = await appoitmentmodel.create(appointmentData);
     const populated = await appointment.populate(
       "patient",
-      "patientname contact dob rollnumber"
+      PATIENT_PUBLIC_FIELDS
     );
 
     // Emit socket event for real-time updates
     const io = req.app.get("io");
     if (io) {
-      io.emit("newAppointment", populated);
+      io.emit("newAppointment", stripDiseaseForBroadcast(populated));
     }
 
     res.status(201).json(populated);
@@ -252,11 +354,11 @@ export const createAppointment = async (req, res) => {
   }
 };
 
-// PATCH update appointment status (doctor or owning patient for completed/cancelled)
+// PATCH update appointment status (doctor or owning patient for completed/cancelled/dismissed-expired)
 export const updateAppointmentStatus = async (req, res) => {
   try {
     const { id } = req.params;
-    const { status } = req.body;
+    const { status, expiredPromptDismissed } = req.body;
     const validStatuses = ["scheduled", "arrived", "completed", "cancelled", "expired"];
     if (!validStatuses.includes(status)) {
       return res.status(400).json({ message: "Invalid appointment status" });
@@ -268,20 +370,55 @@ export const updateAppointmentStatus = async (req, res) => {
     }
 
     const isDoctor = req.user.role === "doctor";
-    const isOwner = existing.patient?.toString() === req.user.id;
-    const patientAllowed = isOwner && (status === "completed" || status === "cancelled");
+    let isOwner = existing.patient?.toString() === req.user.id;
+    if (!isDoctor && !isOwner && existing.patient) {
+      const [requestingUser, ownerUser] = await Promise.all([
+        patientmodel.findById(req.user.id).select("contact"),
+        patientmodel.findById(existing.patient).select("contact"),
+      ]);
+      if (
+        requestingUser?.contact !== undefined &&
+        ownerUser?.contact !== undefined &&
+        String(requestingUser.contact) === String(ownerUser.contact)
+      ) {
+        isOwner = true;
+      }
+    }
+
+    const hasEnded =
+      existing.status === "expired" ||
+      new Date(existing.appointmentEnd).getTime() <= Date.now();
+    const patientDismissExpired =
+      isOwner &&
+      status === "expired" &&
+      Boolean(expiredPromptDismissed) &&
+      hasEnded;
+    const patientAllowed =
+      isOwner &&
+      (status === "completed" || status === "cancelled" || patientDismissExpired);
 
     if (!isDoctor && !patientAllowed) {
       return res.status(403).json({ message: "Not authorized to update this appointment status" });
     }
 
+    const updateFields = { status };
+    if (
+      Boolean(expiredPromptDismissed) ||
+      status === "completed" ||
+      status === "cancelled"
+    ) {
+      updateFields.expiredPromptDismissed = true;
+    } else if (status === "scheduled" || status === "arrived") {
+      updateFields.expiredPromptDismissed = false;
+    }
+
     const updated = await appoitmentmodel
-      .findByIdAndUpdate(id, { status }, { new: true })
-      .populate("patient", "patientname contact dob rollnumber");
+      .findByIdAndUpdate(id, updateFields, { new: true })
+      .populate("patient", PATIENT_PUBLIC_FIELDS);
 
     const io = req.app.get("io");
     if (io) {
-      io.emit("appointmentUpdated", updated);
+      io.emit("appointmentUpdated", stripDiseaseForBroadcast(updated));
     }
 
     res.json(updated);
@@ -354,12 +491,12 @@ export const markAppointmentArrived = async (req, res) => {
     await appointment.save();
     const populated = await appointment.populate(
       "patient",
-      "patientname contact dob rollnumber"
+      PATIENT_PUBLIC_FIELDS
     );
 
     const io = req.app.get("io");
     if (io) {
-      io.emit("appointmentUpdated", populated);
+      io.emit("appointmentUpdated", stripDiseaseForBroadcast(populated));
     }
 
     res.json(populated);
@@ -388,11 +525,11 @@ export const deleteAppointment = async (req, res) => {
 
     const updated = await appoitmentmodel
       .findByIdAndUpdate(id, { status: "cancelled" }, { new: true })
-      .populate("patient", "patientname contact dob rollnumber");
+      .populate("patient", PATIENT_PUBLIC_FIELDS);
 
     const io = req.app.get("io");
     if (io) {
-      io.emit("appointmentUpdated", updated);
+      io.emit("appointmentUpdated", stripDiseaseForBroadcast(updated));
     }
 
     res.json({ message: "Appointment cancelled", appointment: updated });
@@ -449,13 +586,13 @@ export const startEmergency = async (req, res) => {
         apt.emergencyPausedBaseEnd = apt.appointmentEnd;
         apt.emergencyAffected = true;
         await apt.save();
-        const populated = await apt.populate("patient", "patientname contact dob rollnumber");
+        const populated = await apt.populate("patient", PATIENT_PUBLIC_FIELDS);
         updatedAppointments.push(populated);
       } else if (aptStartMs >= emergencyStartMs) {
         apt.emergencyPausedBaseStart = apt.appointmentStart;
         apt.emergencyPausedBaseEnd = apt.appointmentEnd;
         await apt.save();
-        const populated = await apt.populate("patient", "patientname contact dob rollnumber");
+        const populated = await apt.populate("patient", PATIENT_PUBLIC_FIELDS);
         updatedAppointments.push(populated);
       }
     }
@@ -470,7 +607,7 @@ export const startEmergency = async (req, res) => {
     if (io) {
       io.emit("doctorStatusChanged", statusPayload);
       for (const updated of updatedAppointments) {
-        io.emit("appointmentUpdated", updated);
+        io.emit("appointmentUpdated", stripDiseaseForBroadcast(updated));
       }
     }
 
@@ -545,7 +682,7 @@ export const endEmergency = async (req, res) => {
       apt.emergencyPausedBaseEnd = null;
       await apt.save();
 
-      const populated = await apt.populate("patient", "patientname contact dob rollnumber");
+      const populated = await apt.populate("patient", PATIENT_PUBLIC_FIELDS);
       updatedAppointments.push(populated);
     }
 
@@ -559,7 +696,7 @@ export const endEmergency = async (req, res) => {
     if (io) {
       io.emit("doctorStatusChanged", statusPayload);
       for (const updated of updatedAppointments) {
-        io.emit("appointmentUpdated", updated);
+        io.emit("appointmentUpdated", stripDiseaseForBroadcast(updated));
       }
     }
 

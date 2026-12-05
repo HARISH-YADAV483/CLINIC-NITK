@@ -72,3 +72,4 @@ export const formatDobDisplay = (dob) => {
   if (!/^\d{8}$/.test(value)) return value;
   return `${value.slice(0, 2)}/${value.slice(2, 4)}/${value.slice(4, 8)}`;
 };
+

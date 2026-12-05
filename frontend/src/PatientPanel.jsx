@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import axios from "axios";
 import { BACKEND_URL } from "./config";
 import { isValidDobDdmmyyyy, formatDobDisplay, formatDobInput } from "./utils/dob";
+import { GENDER_OPTIONS, formatGenderDisplay } from "./utils/gender";
+import { DISEASE_OPTIONS, resolveDiseaseValue } from "./utils/disease";
 import {
   formatDoctorStatusBannerText,
   formatTime12h,
@@ -13,6 +15,7 @@ import {
 import { computeEmergencySchedule } from "./utils/emergencySchedule";
 import SimpleTimePicker from "./components/SimpleTimePicker";
 import EmergencyShiftBanner, { EmergencyShiftNote } from "./components/EmergencyShiftBanner";
+import ExpiredAppointmentBanner from "./components/ExpiredAppointmentBanner";
 
 const DEFAULT_APPOINTMENT_DURATION = 10;
 const TREATMENT_DURATION_OPTIONS = [10, 15, 20, 25, 30, 35, 40, 45];
@@ -20,8 +23,8 @@ const TREATMENT_DURATION_SUGGESTIONS = [
   { label: "Check-up / Medicine", durationText: "10 min", suggestedMinutes: 10 },
   { label: "Filling / Restoration", durationText: "15–20 min", suggestedMinutes: 20 },
   { label: "Scaling / Cleaning", durationText: "20–30 min", suggestedMinutes: 25 },
-  { label: "RCT (Root Canal)", durationText: "30 min", suggestedMinutes: 30 },
-  { label: "Crown / Extraction", durationText: "30–45 min", suggestedMinutes: 45 },
+  { label: "RCT (Root Canal)", durationText: "15-20 min", suggestedMinutes: 20 },
+  { label: "Crown / Extraction", durationText: "15-20 min", suggestedMinutes: 20 },
 ];
 
 const OPD_QUICK_TIME_SLOTS = [
@@ -119,12 +122,12 @@ function TreatmentDurationControls({
       {showBanner && (
         <div className="first-visit-banner" role="note">
           <div className="first-visit-banner-title">
-            First Visit Notice — Fixed 10-Minute Appointment
+            First Visit Notice —  10-Minute Appointment
           </div>
-          <p className="first-visit-banner-text">
+          {/* <p className="first-visit-banner-text">
             On your first visit, generally inspection and medicine will be given, so the
             appointment time is fixed at <strong>10 minutes</strong> (no end time selection).
-          </p>
+          </p> */}
         </div>
       )}
 
@@ -144,7 +147,7 @@ function TreatmentDurationControls({
 
         {!isOngoingTreatment ? (
           <p className="treatment-fixed-note">
-            Fixed duration: <strong>10 minutes</strong> (check above only if your treatment is
+            Fixed duration: <strong>10 minutes</strong> (check in  above only if your treatment is
             ongoing or starting in this visit).
           </p>
         ) : (
@@ -196,6 +199,56 @@ function TreatmentDurationControls({
   );
 }
 
+function ProblemSelectorControls({
+  selectedProblem,
+  customProblem,
+  onSelectProblem,
+  onChangeCustomProblem,
+  disabled = false,
+  idPrefix = "booking",
+}) {
+  return (
+    <div className="problem-option-box">
+      <div className="problem-option-header">
+        Describe Your Problem <span className="problem-required-mark">*</span>
+      </div>
+      <div
+        className="problem-options-grid"
+        role="group"
+        aria-label="Describe your dental problem"
+      >
+        {DISEASE_OPTIONS.map((opt) => (
+          <button
+            key={opt.value}
+            type="button"
+            className={`problem-option-btn${selectedProblem === opt.value ? " active" : ""}`}
+            onClick={() => onSelectProblem(opt.value)}
+            disabled={disabled}
+            aria-pressed={selectedProblem === opt.value}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+      {selectedProblem === "other" && (
+        <label className="problem-other-label" htmlFor={`${idPrefix}-other-problem`}>
+          Please type your problem
+          <input
+            id={`${idPrefix}-other-problem`}
+            type="text"
+            maxLength={200}
+            placeholder="Describe your dental problem..."
+            value={customProblem}
+            onChange={(e) => onChangeCustomProblem(e.target.value)}
+            disabled={disabled}
+            required
+          />
+        </label>
+      )}
+    </div>
+  );
+}
+
 function PatientPanel({
   appointments,
   doctorStatus = "free",
@@ -204,6 +257,11 @@ function PatientPanel({
   loggedIn,
   initialLoading = false,
   pendingBooking = null,
+  expiredPromptAppointment = null,
+  expiredActionBusy = null,
+  expiredActionError = "",
+  onExpiredCompleted,
+  onExpiredUnableToVisit,
   onClearPendingBooking,
   onRedirectToLogin,
   onAppointmentAdded,
@@ -228,12 +286,21 @@ function PatientPanel({
       ? Number(pendingBooking.durationMinutes)
       : DEFAULT_APPOINTMENT_DURATION
   );
+  const [selectedProblem, setSelectedProblem] = useState(() =>
+    hasRestoredPending && pendingBooking.selectedProblem ? pendingBooking.selectedProblem : ""
+  );
+  const [customProblem, setCustomProblem] = useState(() =>
+    hasRestoredPending && pendingBooking.customProblem ? pendingBooking.customProblem : ""
+  );
   const [bookingStep, setBookingStep] = useState(() =>
     hasRestoredPending ? "confirm" : "select"
   ); // "select" | "details" | "confirm"
   const [detailsMode, setDetailsMode] = useState("register"); // "register" | "login"
   const [patientUsername, setPatientUsername] = useState(() =>
     hasRestoredPending ? currentUser?.username || "" : ""
+  );
+  const [patientGender, setPatientGender] = useState(() =>
+    hasRestoredPending ? currentUser?.gender || "" : ""
   );
   const [patientContact, setPatientContact] = useState(() =>
     hasRestoredPending && currentUser?.contact !== undefined && currentUser?.contact !== null
@@ -375,6 +442,7 @@ function PatientPanel({
 
   const syncDetailsFromUser = (user) => {
     setPatientUsername(user?.username || "");
+    setPatientGender(user?.gender || "");
     setPatientContact(
       user?.contact !== undefined && user?.contact !== null ? String(user.contact) : ""
     );
@@ -393,6 +461,9 @@ function PatientPanel({
   const validatePatientDetails = () => {
     if (!patientUsername.trim()) {
       return "Patient name is required";
+    }
+    if (!patientGender) {
+      return "Gender is required";
     }
     const trimmedContact = patientContact.trim();
     if (!trimmedContact) {
@@ -436,6 +507,18 @@ function PatientPanel({
     };
   };
 
+  const resolvedDisease = resolveDiseaseValue(selectedProblem, customProblem);
+
+  const getProblemValidationError = () => {
+    if (!selectedProblem) {
+      return "Please select your dental problem";
+    }
+    if (selectedProblem === "other" && !customProblem.trim()) {
+      return "Please describe your dental problem";
+    }
+    return "";
+  };
+
   const handleToggleOngoingTreatment = (checked) => {
     setIsOngoingTreatment(checked);
     setFormError("");
@@ -444,6 +527,21 @@ function PatientPanel({
 
   const handleSelectDuration = (mins) => {
     setSelectedDuration(mins);
+    setFormError("");
+    setFormSuccess("");
+  };
+
+  const handleSelectProblem = (value) => {
+    setSelectedProblem(value);
+    if (value !== "other") {
+      setCustomProblem("");
+    }
+    setFormError("");
+    setFormSuccess("");
+  };
+
+  const handleChangeCustomProblem = (value) => {
+    setCustomProblem(value);
     setFormError("");
     setFormSuccess("");
   };
@@ -460,6 +558,12 @@ function PatientPanel({
 
     if (timeValidationError) {
       setFormError(timeValidationError);
+      return;
+    }
+
+    const problemError = getProblemValidationError();
+    if (problemError) {
+      setFormError(problemError);
       return;
     }
 
@@ -528,6 +632,8 @@ function PatientPanel({
                   selectedTime,
                   isOngoingTreatment,
                   durationMinutes: effectiveDuration,
+                  selectedProblem,
+                  customProblem,
                 }
               : null,
         });
@@ -633,6 +739,7 @@ function PatientPanel({
         `${BACKEND_URL}/auth/me`,
         {
           username: patientUsername.trim(),
+          gender: patientGender,
           contact: Number(patientContact.trim()),
           dob: patientDob.trim(),
           rollnumber: patientRollnumber.trim() ? Number(patientRollnumber.trim()) : "",
@@ -662,6 +769,11 @@ function PatientPanel({
       setFormError(timeValidationError);
       return;
     }
+    const problemError = getProblemValidationError();
+    if (problemError) {
+      setFormError(problemError);
+      return;
+    }
 
     try {
       setIsBooking(true);
@@ -683,6 +795,7 @@ function PatientPanel({
 
         const regRes = await axios.post(`${BACKEND_URL}/auth/register`, {
           username: patientUsername.trim(),
+          gender: patientGender,
           contact: Number(patientContact.trim()),
           dob: patientDob.trim(),
           rollnumber: patientRollnumber.trim() ? Number(patientRollnumber.trim()) : undefined,
@@ -702,6 +815,7 @@ function PatientPanel({
           appointmentStart: startDate.toISOString(),
           isOngoingTreatment,
           durationMinutes: effectiveDuration,
+          disease: resolvedDisease,
         },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -710,6 +824,8 @@ function PatientPanel({
       setSelectedTime("");
       setIsOngoingTreatment(false);
       setSelectedDuration(DEFAULT_APPOINTMENT_DURATION);
+      setSelectedProblem("");
+      setCustomProblem("");
       setBookingStep("select");
       setIsEditingTimings(false);
       setIsEditingDetails(false);
@@ -837,6 +953,21 @@ function PatientPanel({
           <EmergencyShiftBanner key={`emergency-shift-${apt._id}`} appointment={apt} />
         ))}
 
+      {/* Latest Expired Appointment Notification — ask once whether completed or unable to visit */}
+      {loggedIn && expiredPromptAppointment && (
+        <ExpiredAppointmentBanner
+          appointment={expiredPromptAppointment}
+          busyAction={
+            expiredActionBusy?.id === expiredPromptAppointment._id
+              ? expiredActionBusy.action
+              : null
+          }
+          error={expiredActionError}
+          onCompleted={onExpiredCompleted}
+          onUnableToVisit={onExpiredUnableToVisit}
+        />
+      )}
+
       {/* "Are you here?" Arrival Prompt — shown from 5 min before appointment */}
       {loggedIn &&
         arrivalPromptAppointments.map((apt) => (
@@ -918,6 +1049,11 @@ function PatientPanel({
                     <div className="apt-time">
                       <span className="apt-label">End:</span> {formatTime(apt.appointmentEnd)}
                     </div>
+                    {apt.disease && (
+                      <div className="apt-disease">
+                        <span className="apt-label">Problem / Disease:</span> {apt.disease}
+                      </div>
+                    )}
                     <EmergencyShiftNote appointment={apt} />
                     <div className="apt-meta">
                       <span className={`status-badge ${apt.status}`}>{apt.status}</span>
@@ -983,6 +1119,14 @@ function PatientPanel({
               onSelectDuration={handleSelectDuration}
               disabled={isBooking || isSavingDetails}
               showBanner
+              idPrefix="booking-select"
+            />
+            <ProblemSelectorControls
+              selectedProblem={selectedProblem}
+              customProblem={customProblem}
+              onSelectProblem={handleSelectProblem}
+              onChangeCustomProblem={handleChangeCustomProblem}
+              disabled={isBooking || isSavingDetails}
               idPrefix="booking-select"
             />
             <label>
@@ -1130,6 +1274,25 @@ function PatientPanel({
                     disabled={isSavingDetails}
                     required
                   />
+                </label>
+                <label>
+                  Gender
+                  <select
+                    value={patientGender}
+                    onChange={(e) => {
+                      setPatientGender(e.target.value);
+                      setFormError("");
+                    }}
+                    disabled={isSavingDetails}
+                    required
+                  >
+                    <option value="">Select gender</option>
+                    {GENDER_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label>
                   Contact Number
@@ -1290,6 +1453,9 @@ function PatientPanel({
                             ? "Ongoing / Starting Treatment"
                             : "First Visit (Inspection & Medicine)"}
                         </div>
+                        <div>
+                          <strong>Problem / Disease:</strong> {resolvedDisease || "Not specified"}
+                        </div>
                       </div>
                     ) : null;
                   })()
@@ -1302,6 +1468,14 @@ function PatientPanel({
                       onSelectDuration={handleSelectDuration}
                       disabled={isBooking}
                       showBanner={false}
+                      idPrefix="booking-edit"
+                    />
+                    <ProblemSelectorControls
+                      selectedProblem={selectedProblem}
+                      customProblem={customProblem}
+                      onSelectProblem={handleSelectProblem}
+                      onChangeCustomProblem={handleChangeCustomProblem}
+                      disabled={isBooking}
                       idPrefix="booking-edit"
                     />
                     <label>
@@ -1357,9 +1531,17 @@ function PatientPanel({
                         isBooking ||
                         !selectedDate ||
                         !selectedTime ||
-                        Boolean(timeValidationError)
+                        Boolean(timeValidationError) ||
+                        Boolean(getProblemValidationError())
                       }
-                      onClick={() => setIsEditingTimings(false)}
+                      onClick={() => {
+                        const problemError = getProblemValidationError();
+                        if (problemError) {
+                          setFormError(problemError);
+                          return;
+                        }
+                        setIsEditingTimings(false);
+                      }}
                     >
                       Save Timings
                     </button>
@@ -1393,6 +1575,9 @@ function PatientPanel({
                       <strong>Patient Name:</strong> {patientUsername || "—"}
                     </div>
                     <div>
+                      <strong>Gender:</strong> {formatGenderDisplay(patientGender) || "Not provided"}
+                    </div>
+                    <div>
                       <strong>Contact Number:</strong> {patientContact || "—"}
                     </div>
                     <div>
@@ -1415,6 +1600,24 @@ function PatientPanel({
                         }}
                         disabled={isSavingDetails || isBooking}
                       />
+                    </label>
+                    <label>
+                      Gender
+                      <select
+                        value={patientGender}
+                        onChange={(e) => {
+                          setPatientGender(e.target.value);
+                          setFormError("");
+                        }}
+                        disabled={isSavingDetails || isBooking}
+                      >
+                        <option value="">Select gender</option>
+                        {GENDER_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
                     </label>
                     <label>
                       Contact Number

@@ -2,9 +2,11 @@ import { useState, useEffect, useCallback } from "react";
 import axios from "axios";
 import { BACKEND_URL } from "../config";
 import { isValidDobDdmmyyyy, formatDobDisplay, formatDobInput } from "../utils/dob";
+import { GENDER_OPTIONS, formatGenderDisplay } from "../utils/gender";
 import { normalizeDoctorStatusInfo } from "../utils/doctorStatus";
 import { computeEmergencySchedule } from "../utils/emergencySchedule";
 import EmergencyShiftBanner, { EmergencyShiftNote } from "./EmergencyShiftBanner";
+import ExpiredAppointmentBanner from "./ExpiredAppointmentBanner";
 
 const formatDateTime = (dateStr) =>
   new Date(dateStr).toLocaleString("en-IN", {
@@ -24,7 +26,13 @@ function Profile({
   currentUser = null,
   currentUserId = null,
   appointments = [],
+  myAppointmentsVersion = 0,
   doctorStatus = null,
+  expiredPromptAppointment = null,
+  expiredActionBusy = null,
+  expiredActionError = "",
+  onExpiredCompleted,
+  onExpiredUnableToVisit,
   onBack,
   onUserUpdated,
   onAppointmentUpdated,
@@ -41,6 +49,7 @@ function Profile({
   // Optional profile editing state
   const [isEditing, setIsEditing] = useState(false);
   const [editUsername, setEditUsername] = useState("");
+  const [editGender, setEditGender] = useState("");
   const [editContact, setEditContact] = useState("");
   const [editDob, setEditDob] = useState("");
   const [editRollnumber, setEditRollnumber] = useState("");
@@ -59,6 +68,7 @@ function Profile({
 
   const syncEditFormFromUser = () => {
     setEditUsername(currentUser?.username || "");
+    setEditGender(currentUser?.gender || "");
     setEditContact(
       currentUser?.contact !== undefined && currentUser?.contact !== null
         ? String(currentUser.contact)
@@ -117,7 +127,7 @@ function Profile({
     return () => {
       cancelled = true;
     };
-  }, [currentUser?.contact, appointments]);
+  }, [currentUser?.contact, appointments, myAppointmentsVersion]);
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
@@ -130,6 +140,10 @@ function Profile({
 
     if (!trimmedUsername) {
       setProfileError("Name is required");
+      return;
+    }
+    if (currentUser?.role !== "doctor" && !editGender) {
+      setProfileError("Please select gender");
       return;
     }
     if (!trimmedContact || !/^\d+$/.test(trimmedContact)) {
@@ -152,6 +166,7 @@ function Profile({
         `${BACKEND_URL}/auth/me`,
         {
           username: trimmedUsername,
+          gender: editGender,
           contact: Number(trimmedContact),
           dob: trimmedDob,
           rollnumber: trimmedRoll ? Number(trimmedRoll) : "",
@@ -289,12 +304,22 @@ function Profile({
         <div className="apt-time">
           <span className="apt-label">End:</span> {formatDateTime(apt.appointmentEnd)}
         </div>
+        {apt.disease && (
+          <div className="apt-disease">
+            <span className="apt-label">Problem / Disease:</span> {apt.disease}
+          </div>
+        )}
         {category === "current" && <EmergencyShiftNote appointment={apt} />}
         {apt.patient && (
           <div className="profile-apt-patient">
             <span>
               <strong>Patient:</strong> {apt.patient.patientname}
             </span>
+            {apt.patient.gender && (
+              <span>
+                <strong>Gender:</strong> {formatGenderDisplay(apt.patient.gender)}
+              </span>
+            )}
             <span>
               <strong>Contact:</strong> {apt.patient.contact}
             </span>
@@ -365,6 +390,20 @@ function Profile({
         <EmergencyShiftBanner key={`profile-emergency-${apt._id}`} appointment={apt} />
       ))}
 
+      {expiredPromptAppointment && (
+        <ExpiredAppointmentBanner
+          appointment={expiredPromptAppointment}
+          busyAction={
+            expiredActionBusy?.id === expiredPromptAppointment._id
+              ? expiredActionBusy.action
+              : null
+          }
+          error={expiredActionError}
+          onCompleted={onExpiredCompleted}
+          onUnableToVisit={onExpiredUnableToVisit}
+        />
+      )}
+
       {/* User Details Card */}
       <div className="card">
         <div className="booking-confirm-header">
@@ -397,6 +436,12 @@ function Profile({
             <div className="profile-info-item">
               <span className="profile-info-label">Name</span>
               <span className="profile-info-value">{currentUser.username || "—"}</span>
+            </div>
+            <div className="profile-info-item">
+              <span className="profile-info-label">Gender</span>
+              <span className="profile-info-value">
+                {formatGenderDisplay(currentUser.gender) || "Not provided"}
+              </span>
             </div>
             <div className="profile-info-item">
               <span className="profile-info-label">Contact Number</span>
@@ -436,6 +481,25 @@ function Profile({
                   disabled={isSavingProfile}
                   required
                 />
+              </label>
+              <label>
+                Gender
+                <select
+                  value={editGender}
+                  onChange={(e) => {
+                    setEditGender(e.target.value);
+                    setProfileError("");
+                  }}
+                  disabled={isSavingProfile}
+                  required={currentUser?.role !== "doctor"}
+                >
+                  <option value="">Select gender</option>
+                  {GENDER_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </label>
               <label>
                 Contact Number

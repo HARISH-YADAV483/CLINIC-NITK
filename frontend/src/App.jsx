@@ -8,10 +8,12 @@ import Profile from "./components/Profile";
 import { NitHeader, NitFooter } from "./components/NitHeader";
 import { BACKEND_URL } from "./config";
 import { isValidDobDdmmyyyy, formatDobInput } from "./utils/dob";
+import { GENDER_OPTIONS } from "./utils/gender";
 import {
   DEFAULT_DOCTOR_STATUS_INFO,
   normalizeDoctorStatusInfo,
 } from "./utils/doctorStatus";
+import { getLatestExpiredPromptAppointment } from "./utils/expiredAppointment";
 
 function HealthCentreInfoCards() {
   return (
@@ -53,6 +55,7 @@ function App() {
   const [showProfilePage, setShowProfilePage] = useState(false);
   const [isDoctor, setIsDoctor] = useState(false);
   const [username, setUsername] = useState("");
+  const [gender, setGender] = useState("");
   const [contact, setContact] = useState("");
   const [dob, setDob] = useState("");
   const [rollnumber, setRollnumber] = useState("");
@@ -67,11 +70,97 @@ function App() {
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
   const [appointments, setAppointments] = useState([]);
+  const [myAppointments, setMyAppointments] = useState([]);
+  const [myAppointmentsVersion, setMyAppointmentsVersion] = useState(0);
+  const [promptNowMs, setPromptNowMs] = useState(() => Date.now());
+  const [expiredActionBusy, setExpiredActionBusy] = useState(null);
+  const [expiredActionError, setExpiredActionError] = useState("");
   const [doctorStatus, setDoctorStatus] = useState(() => ({
     ...DEFAULT_DOCTOR_STATUS_INFO,
   }));
   const [pendingBooking, setPendingBooking] = useState(null);
   const socketRef = useRef(null);
+  const authStateRef = useRef({
+    loggedIn: false,
+    isDoctor: false,
+    userId: null,
+    contact: null,
+  });
+  const expirySyncedIdsRef = useRef(new Set());
+
+  useEffect(() => {
+    authStateRef.current = {
+      loggedIn,
+      isDoctor,
+      userId,
+      contact: currentUser?.contact ?? null,
+    };
+  }, [loggedIn, isDoctor, userId, currentUser?.contact]);
+
+  const isUserAppointment = useCallback((apt) => {
+    const { loggedIn: isLoggedIn, isDoctor: docRole, userId: uid, contact: userContact } =
+      authStateRef.current;
+    if (!isLoggedIn || docRole || !apt) return false;
+    const aptPatientId = apt.patient?._id || apt.patient;
+    if (uid && aptPatientId && String(aptPatientId) === String(uid)) return true;
+    if (
+      userContact !== null &&
+      userContact !== undefined &&
+      apt.patient?.contact !== undefined &&
+      apt.patient?.contact !== null
+    ) {
+      return String(apt.patient.contact) === String(userContact);
+    }
+    return false;
+  }, []);
+
+  const fetchAppointments = useCallback(async () => {
+    try {
+      const token = localStorage.getItem("token");
+      const res = await axios.get(`${BACKEND_URL}/appointments`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+      setAppointments(res.data);
+    } catch (err) {
+      console.error("Failed to fetch appointments", err);
+    } finally {
+      setInitialLoading(false);
+    }
+  }, []);
+
+  const fetchMyAppointments = useCallback(async () => {
+    const token = localStorage.getItem("token");
+    if (!token) {
+      setMyAppointments([]);
+      return;
+    }
+    try {
+      const res = await axios.get(`${BACKEND_URL}/appointments/my`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setMyAppointments(Array.isArray(res.data) ? res.data : []);
+      setMyAppointmentsVersion((v) => v + 1);
+      setPromptNowMs(Date.now());
+    } catch (err) {
+      console.error("Failed to fetch my appointments", err);
+    }
+  }, []);
+
+  const refreshAllAppointments = useCallback(() => {
+    fetchAppointments();
+    if (authStateRef.current.loggedIn && !authStateRef.current.isDoctor) {
+      fetchMyAppointments();
+    }
+  }, [fetchAppointments, fetchMyAppointments]);
+
+  const fetchDoctorStatus = useCallback(async () => {
+    try {
+      const res = await axios.get(`${BACKEND_URL}/auth/doctor-status`);
+      setDoctorStatus(normalizeDoctorStatusInfo(res.data));
+    } catch (err) {
+      console.error("Failed to fetch doctor status", err);
+    }
+  }, []);
 
   const showToast = (message, type = "success") => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -124,7 +213,7 @@ function App() {
   useEffect(() => {
     fetchAppointments();
     fetchDoctorStatus();
-  }, []);
+  }, [fetchAppointments, fetchDoctorStatus]);
 
   // ── Socket.IO connection (created once, reconnects automatically) ──
   useEffect(() => {
@@ -142,6 +231,9 @@ function App() {
       console.log("Socket connected:", socket.id);
       fetchDoctorStatus();
       fetchAppointments();
+      if (authStateRef.current.loggedIn && !authStateRef.current.isDoctor) {
+        fetchMyAppointments();
+      }
     });
 
     socket.on("disconnect", (reason) => {
@@ -159,16 +251,60 @@ function App() {
           (a, b) => new Date(a.appointmentStart) - new Date(b.appointmentStart)
         );
       });
+      if (isUserAppointment(appointment)) {
+        setMyAppointments((prev) => {
+          if (prev.some((a) => a._id === appointment._id)) return prev;
+          return [appointment, ...prev].sort(
+            (a, b) => new Date(b.appointmentStart) - new Date(a.appointmentStart)
+          );
+        });
+        setMyAppointmentsVersion((v) => v + 1);
+      }
+      if (authStateRef.current.loggedIn) {
+        fetchAppointments();
+        if (!authStateRef.current.isDoctor) {
+          fetchMyAppointments();
+        }
+      }
     });
 
     socket.on("appointmentUpdated", (updated) => {
       setAppointments((prev) =>
-        prev.map((a) => (a._id === updated._id ? updated : a))
+        prev.map((a) =>
+          a._id === updated._id
+            ? { ...updated, disease: updated.disease !== undefined ? updated.disease : a.disease }
+            : a
+        )
       );
+      setMyAppointments((prev) => {
+        const exists = prev.some((a) => a._id === updated._id);
+        if (exists) {
+          return prev.map((a) =>
+            a._id === updated._id
+              ? { ...updated, disease: updated.disease !== undefined ? updated.disease : a.disease }
+              : a
+          );
+        }
+        if (isUserAppointment(updated)) {
+          return [updated, ...prev].sort(
+            (a, b) => new Date(b.appointmentStart) - new Date(a.appointmentStart)
+          );
+        }
+        return prev;
+      });
+      setMyAppointmentsVersion((v) => v + 1);
+      if (authStateRef.current.loggedIn) {
+        fetchAppointments();
+        if (!authStateRef.current.isDoctor) {
+          fetchMyAppointments();
+        }
+      }
     });
 
     socket.on("appointmentRemoved", ({ id }) => {
       setAppointments((prev) => prev.filter((a) => a._id !== id));
+      setMyAppointments((prev) => prev.filter((a) => a._id !== id));
+      setMyAppointmentsVersion((v) => v + 1);
     });
 
     socket.on("doctorStatusChanged", (payload) => {
@@ -178,27 +314,58 @@ function App() {
     return () => {
       socket.disconnect();
     };
-  }, []);
+  }, [fetchAppointments, fetchDoctorStatus, fetchMyAppointments, isUserAppointment]);
 
-  const fetchAppointments = useCallback(async () => {
-    try {
-      const res = await axios.get(`${BACKEND_URL}/appointments`);
-      setAppointments(res.data);
-    } catch (err) {
-      console.error("Failed to fetch appointments", err);
-    } finally {
-      setInitialLoading(false);
+  useEffect(() => {
+    fetchAppointments();
+    if (loggedIn && !isDoctor) {
+      fetchMyAppointments();
+    } else {
+      expirySyncedIdsRef.current.clear();
     }
-  }, []);
+  }, [loggedIn, isDoctor, userId, currentUser?.contact, fetchAppointments, fetchMyAppointments]);
 
-  const fetchDoctorStatus = async () => {
-    try {
-      const res = await axios.get(`${BACKEND_URL}/auth/doctor-status`);
-      setDoctorStatus(normalizeDoctorStatusInfo(res.data));
-    } catch (err) {
-      console.error("Failed to fetch doctor status", err);
+  useEffect(() => {
+    if (!loggedIn || isDoctor) return;
+
+    const activeEnds = myAppointments
+      .filter(
+        (apt) =>
+          apt.status !== "completed" &&
+          apt.status !== "cancelled" &&
+          apt.status !== "expired"
+      )
+      .map((apt) => new Date(apt.appointmentEnd).getTime())
+      .filter((ms) => !Number.isNaN(ms) && ms > promptNowMs);
+
+    const nextEndMs = activeEnds.length > 0 ? Math.min(...activeEnds) : null;
+    const delayMs =
+      nextEndMs !== null
+        ? Math.max(500, Math.min(15000, nextEndMs - promptNowMs + 500))
+        : 15000;
+
+    const timer = setTimeout(() => {
+      setPromptNowMs(Date.now());
+    }, delayMs);
+
+    return () => clearTimeout(timer);
+  }, [loggedIn, isDoctor, myAppointments, promptNowMs]);
+
+  const latestExpiredPrompt =
+    loggedIn && !isDoctor
+      ? getLatestExpiredPromptAppointment(myAppointments, doctorStatus, promptNowMs)
+      : null;
+
+  useEffect(() => {
+    if (!loggedIn || isDoctor || !latestExpiredPrompt) return;
+    if (
+      latestExpiredPrompt.status !== "expired" &&
+      !expirySyncedIdsRef.current.has(latestExpiredPrompt._id)
+    ) {
+      expirySyncedIdsRef.current.add(latestExpiredPrompt._id);
+      fetchMyAppointments();
     }
-  };
+  }, [loggedIn, isDoctor, latestExpiredPrompt, fetchMyAppointments]);
 
   const handleLogin = async () => {
     try {
@@ -228,6 +395,7 @@ function App() {
       setCurrentUser({
         userId: res.data.userId,
         username: res.data.username,
+        gender: res.data.gender,
         role: res.data.role,
         contact: res.data.contact,
         dob: res.data.dob,
@@ -259,6 +427,10 @@ function App() {
         setError("Username is required");
         return;
       }
+      if (!gender) {
+        setError("Please select gender");
+        return;
+      }
       if (!trimmedContact || !/^\d+$/.test(trimmedContact)) {
         setError("Valid numeric contact number is required");
         return;
@@ -275,6 +447,7 @@ function App() {
       setAuthLoading(true);
       await axios.post(`${BACKEND_URL}/auth/register`, {
         username: trimmedUsername,
+        gender,
         contact: Number(trimmedContact),
         dob: trimmedDob,
         rollnumber: trimmedRoll ? Number(trimmedRoll) : undefined,
@@ -297,6 +470,7 @@ function App() {
     setCurrentUser({
       userId: authData.userId,
       username: authData.username,
+      gender: authData.gender,
       role: authData.role,
       contact: authData.contact,
       dob: authData.dob,
@@ -311,9 +485,14 @@ function App() {
     setLoggedIn(false);
     setUserId(null);
     setCurrentUser(null);
+    setMyAppointments([]);
+    setExpiredActionError("");
+    setExpiredActionBusy(null);
+    expirySyncedIdsRef.current.clear();
     setLogoutCount((c) => c + 1);
     setIsDoctor(false);
     setUsername("");
+    setGender("");
     setContact("");
     setDob("");
     setRollnumber("");
@@ -321,6 +500,65 @@ function App() {
     setShowLoginPage(false);
     setShowProfilePage(false);
     showToast("Logged out successfully!", "success");
+  };
+
+  const handleExpiredCompleted = async (aptId) => {
+    setExpiredActionError("");
+    try {
+      setExpiredActionBusy({ id: aptId, action: "completed" });
+      const token = localStorage.getItem("token");
+      const res = await axios.patch(
+        `${BACKEND_URL}/appointments/${aptId}`,
+        { status: "completed", expiredPromptDismissed: true },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setMyAppointments((prev) =>
+        prev.map((a) => (a._id === aptId ? res.data : a))
+      );
+      setAppointments((prev) =>
+        prev.map((a) => (a._id === aptId ? res.data : a))
+      );
+      setMyAppointmentsVersion((v) => v + 1);
+      showToast("Appointment marked as completed!", "success");
+      refreshAllAppointments();
+    } catch (err) {
+      const msg = err.response?.data?.message || "Failed to update appointment status";
+      setExpiredActionError(msg);
+      showToast(msg, "error");
+    } finally {
+      setExpiredActionBusy(null);
+    }
+  };
+
+  const handleExpiredUnableToVisit = async (aptId) => {
+    setExpiredActionError("");
+    try {
+      setExpiredActionBusy({ id: aptId, action: "unable" });
+      const token = localStorage.getItem("token");
+      const res = await axios.patch(
+        `${BACKEND_URL}/appointments/${aptId}`,
+        { status: "expired", expiredPromptDismissed: true },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setMyAppointments((prev) =>
+        prev.map((a) => (a._id === aptId ? res.data : a))
+      );
+      setAppointments((prev) =>
+        prev.map((a) => (a._id === aptId ? res.data : a))
+      );
+      setMyAppointmentsVersion((v) => v + 1);
+      showToast(
+        "Appointment kept as expired. We won't ask again for this appointment.",
+        "success"
+      );
+      refreshAllAppointments();
+    } catch (err) {
+      const msg = err.response?.data?.message || "Failed to save response";
+      setExpiredActionError(msg);
+      showToast(msg, "error");
+    } finally {
+      setExpiredActionBusy(null);
+    }
   };
 
   const openLoginPage = () => {
@@ -432,6 +670,19 @@ function App() {
                       onChange={(e) => setUsername(e.target.value)}
                       disabled={authLoading}
                     />
+                    <select
+                      aria-label="Gender"
+                      value={gender}
+                      onChange={(e) => setGender(e.target.value)}
+                      disabled={authLoading}
+                    >
+                      <option value="">Select Gender</option>
+                      {GENDER_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                     <input
                       type="text"
                       inputMode="numeric"
@@ -557,10 +808,16 @@ function App() {
                 currentUser={currentUser}
                 currentUserId={userId}
                 appointments={appointments}
+                myAppointmentsVersion={myAppointmentsVersion}
                 doctorStatus={doctorStatus}
+                expiredPromptAppointment={latestExpiredPrompt}
+                expiredActionBusy={expiredActionBusy}
+                expiredActionError={expiredActionError}
+                onExpiredCompleted={handleExpiredCompleted}
+                onExpiredUnableToVisit={handleExpiredUnableToVisit}
                 onBack={goHome}
                 onUserUpdated={setCurrentUser}
-                onAppointmentUpdated={fetchAppointments}
+                onAppointmentUpdated={refreshAllAppointments}
                 onNotify={showToast}
               />
             </div>
@@ -599,9 +856,14 @@ function App() {
                     loggedIn={loggedIn}
                     initialLoading={initialLoading}
                     pendingBooking={pendingBooking}
+                    expiredPromptAppointment={latestExpiredPrompt}
+                    expiredActionBusy={expiredActionBusy}
+                    expiredActionError={expiredActionError}
+                    onExpiredCompleted={handleExpiredCompleted}
+                    onExpiredUnableToVisit={handleExpiredUnableToVisit}
                     onClearPendingBooking={clearPendingBooking}
                     onRedirectToLogin={handleRedirectToLogin}
-                    onAppointmentAdded={fetchAppointments}
+                    onAppointmentAdded={refreshAllAppointments}
                     onAuthSuccess={handleAuthSuccess}
                     onUserUpdated={setCurrentUser}
                     onNotify={showToast}

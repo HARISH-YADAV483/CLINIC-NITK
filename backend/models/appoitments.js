@@ -18,6 +18,11 @@ const appoitmentschema = new mongoose.Schema(
       type: Number,
       default: 10,
     },
+    disease: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     isOngoingTreatment: {
       type: Boolean,
       default: false,
@@ -55,6 +60,10 @@ const appoitmentschema = new mongoose.Schema(
     emergencyShiftMs: {
       type: Number,
       default: 0,
+    },
+    expiredPromptDismissed: {
+      type: Boolean,
+      default: false,
     },
   },
   { timestamps: true }
