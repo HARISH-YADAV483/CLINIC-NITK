@@ -2526,3 +2526,117 @@ select:focus {
   flex-wrap: wrap;
   gap: 10px;
 }
+
+/* ---- Appointment Date Sections (Today / Tomorrow / By Date) ---- */
+.apt-date-sections-root {
+  display: flex;
+  flex-direction: column;
+}
+
+.apt-date-filter-tabs {
+  margin-bottom: 16px;
+}
+
+.profile-tab-btn.tab-today.active {
+  background: #b31b1b;
+  border-color: #b31b1b;
+  color: #ffffff;
+}
+
+.profile-tab-btn.tab-tomorrow.active {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+
+.profile-tab-btn.tab-date.active {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.apt-date-section {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 14px 16px;
+}
+
+.apt-date-section-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-bottom-color: #e2e8f0;
+}
+
+.apt-date-heading-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.apt-date-subtitle {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.apt-date-filter-control {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.apt-date-filter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.apt-date-filter-label input[type="date"] {
+  padding: 5px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  font-size: 0.84rem;
+  color: #0f172a;
+  background: #ffffff;
+}
+
+.apt-date-subgroups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.apt-date-subgroup-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.apt-date-subgroup-header h4 {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #1e293b;
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .apt-date-section {
+    padding: 12px;
+  }
+
+  .apt-date-filter-control {
+    width: 100%;
+  }
+
+  .apt-date-filter-label {
+    flex: 1;
+    justify-content: space-between;
+  }
+}

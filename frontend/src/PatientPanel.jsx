@@ -22,6 +22,7 @@ import { computeEmergencySchedule } from "./utils/emergencySchedule";
 import SimpleTimePicker from "./components/SimpleTimePicker";
 import EmergencyShiftBanner, { EmergencyShiftNote } from "./components/EmergencyShiftBanner";
 import ExpiredAppointmentBanner from "./components/ExpiredAppointmentBanner";
+import AppointmentDateSections from "./components/AppointmentDateSections";
 
 const DEFAULT_APPOINTMENT_DURATION = 10;
 const TREATMENT_DURATION_OPTIONS = [10, 15, 20, 25, 30, 35, 40, 45];
@@ -1072,11 +1073,12 @@ function PatientPanel({
             <span className="nit-spinner-lg" />
             <span>Loading dental OPD schedule...</span>
           </div>
-        ) : sortedAppointments.length === 0 ? (
-          <p className="empty-msg">No appointments scheduled yet.</p>
         ) : (
-          <div className="appointment-cards-grid">
-            {sortedAppointments.map((apt, idx) => (
+          <AppointmentDateSections
+            appointments={sortedAppointments}
+            nowMs={currentTime}
+            layout="grid"
+            renderAppointment={(apt, idx) => (
               <div key={apt._id} className={`appointment-card status-${apt.status}`}>
                 <div className="apt-card-top">
                   <span className="apt-slot-num">Slot #{idx + 1}</span>
@@ -1089,8 +1091,8 @@ function PatientPanel({
                   <span className="apt-label">End:</span> {formatTime(apt.appointmentEnd)}
                 </div>
               </div>
-            ))}
-          </div>
+            )}
+          />
         )}
       </div>
 
@@ -1102,8 +1104,14 @@ function PatientPanel({
           {myAppointments.length === 0 ? (
             <p className="empty-msg">You have no appointments.</p>
           ) : (
-            <div className="appointment-cards-grid">
-              {myAppointments.map((apt) => {
+            <AppointmentDateSections
+              appointments={myAppointments}
+              nowMs={currentTime}
+              layout="grid"
+              emptyTodayText="You have no appointments for today."
+              emptyTomorrowText="You have no appointments for tomorrow."
+              emptyOtherDatesText="You have no appointments for other dates."
+              renderAppointment={(apt) => {
                 const isBusy = busyAptId === apt._id;
                 return (
                   <div
@@ -1169,8 +1177,8 @@ function PatientPanel({
                     </div>
                   </div>
                 );
-              })}
-            </div>
+              }}
+            />
           )}
         </div>
       )}

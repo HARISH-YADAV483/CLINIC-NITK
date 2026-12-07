@@ -22,6 +22,7 @@ import {
 } from "./utils/emergencySchedule";
 import SimpleTimePicker from "./components/SimpleTimePicker";
 import { EmergencyShiftNote } from "./components/EmergencyShiftBanner";
+import AppointmentDateSections from "./components/AppointmentDateSections";
 
 function DoctorPanel({
   appointments,
@@ -793,11 +794,12 @@ function DoctorPanel({
             <span className="nit-spinner-lg" />
             <span>Loading appointments...</span>
           </div>
-        ) : sortedAppointments.length === 0 ? (
-          <p className="empty-msg">No appointments yet.</p>
         ) : (
-          <div className="appointment-list">
-            {sortedAppointments.map((apt) => (
+          <AppointmentDateSections
+            appointments={sortedAppointments}
+            nowMs={nowMs}
+            layout="list"
+            renderAppointment={(apt) => (
               <div key={apt._id} className={`appointment-card status-${apt.status}${apt.emergencyAffected ? " emergency-shifted-card" : ""}`}>
                 <div className="apt-time">
                   <span className="apt-label">Start:</span> {formatTime(apt.appointmentStart)}
@@ -870,8 +872,8 @@ function DoctorPanel({
                   </div>
                 </div>
               </div>
-            ))}
-          </div>
+            )}
+          />
         )}
       </div>
 
