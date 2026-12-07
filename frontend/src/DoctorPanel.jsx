@@ -5,11 +5,16 @@ import { formatDobDisplay } from "./utils/dob";
 import { formatGenderDisplay } from "./utils/gender";
 import {
   BUSY_DURATION_OPTIONS,
+  formatDateKeyDisplay,
   formatDoctorStatusBannerText,
   formatTime12h,
   getEffectiveDoctorStatus,
+  getIstMinutesOfDay,
+  getTodayIstDateKey,
+  getUpcomingUnavailabilities,
   isClinicOpen,
   normalizeDoctorStatusInfo,
+  time24ToMinutes,
 } from "./utils/doctorStatus";
 import {
   computeEmergencySchedule,
@@ -21,6 +26,7 @@ import { EmergencyShiftNote } from "./components/EmergencyShiftBanner";
 function DoctorPanel({
   appointments,
   doctorStatus,
+  initialLoading = false,
   onDoctorStatusChange,
   onAppointmentAdded,
   onNotify,
@@ -29,6 +35,9 @@ function DoctorPanel({
   const [activeControl, setActiveControl] = useState(statusInfo.status);
   const [selectedBusyMinutes, setSelectedBusyMinutes] = useState(
     statusInfo.busyMinutes || 30
+  );
+  const [unavailableDate, setUnavailableDate] = useState(
+    () => statusInfo.unavailableDate || getTodayIstDateKey()
   );
   const [unavailableFrom, setUnavailableFrom] = useState(
     statusInfo.unavailableFrom || ""
@@ -39,6 +48,7 @@ function DoctorPanel({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [statusError, setStatusError] = useState("");
   const [updatingStatus, setUpdatingStatus] = useState(null);
+  const [removingUnavailId, setRemovingUnavailId] = useState(null);
   const [emergencyBusy, setEmergencyBusy] = useState(false);
   const [emergencyError, setEmergencyError] = useState("");
   const [busyAptId, setBusyAptId] = useState(null);
@@ -56,13 +66,20 @@ function DoctorPanel({
     prevStatusInfo.status !== statusInfo.status ||
     prevStatusInfo.busyMinutes !== statusInfo.busyMinutes ||
     prevStatusInfo.busyUntil !== statusInfo.busyUntil ||
+    prevStatusInfo.unavailableDate !== statusInfo.unavailableDate ||
     prevStatusInfo.unavailableFrom !== statusInfo.unavailableFrom ||
     prevStatusInfo.unavailableTo !== statusInfo.unavailableTo
   ) {
+    const statusChanged = prevStatusInfo.status !== statusInfo.status;
     setPrevStatusInfo(statusInfo);
-    setActiveControl(statusInfo.status);
+    if (statusChanged) {
+      setActiveControl(statusInfo.status);
+    }
     if (statusInfo.busyMinutes) {
       setSelectedBusyMinutes(statusInfo.busyMinutes);
+    }
+    if (statusInfo.unavailableDate) {
+      setUnavailableDate(statusInfo.unavailableDate);
     }
     if (statusInfo.unavailableFrom) {
       setUnavailableFrom(statusInfo.unavailableFrom);
@@ -202,6 +219,15 @@ function DoctorPanel({
 
   const handleConfirmUnavailable = (e) => {
     e.preventDefault();
+    const todayKey = getTodayIstDateKey();
+    if (!unavailableDate) {
+      setStatusError("Please select a date for unavailability.");
+      return;
+    }
+    if (unavailableDate < todayKey) {
+      setStatusError("Unavailability date cannot be in the past.");
+      return;
+    }
     if (!unavailableFrom || !unavailableTo) {
       setStatusError("Please select both start and end times for unavailability.");
       return;
@@ -210,14 +236,68 @@ function DoctorPanel({
       setStatusError("Unavailability end time must be after start time.");
       return;
     }
+    const toMin = time24ToMinutes(unavailableTo);
+    if (unavailableDate === todayKey && toMin !== null && toMin <= getIstMinutesOfDay()) {
+      setStatusError(
+        "Unavailability end time for today has already passed. Choose a future time or an upcoming date."
+      );
+      return;
+    }
+
+    const isToday = unavailableDate === todayKey;
+    const successMsg = isToday
+      ? `Status updated: Unavailable today from ${formatTime12h(unavailableFrom)} to ${formatTime12h(
+          unavailableTo
+        )}.`
+      : `Unavailability scheduled for ${formatDateKeyDisplay(unavailableDate)} (${formatTime12h(
+          unavailableFrom
+        )} – ${formatTime12h(unavailableTo)}).`;
+
     submitDoctorStatus(
       {
         status: "unavailable",
+        unavailableDate,
         unavailableFrom,
         unavailableTo,
       },
-      `Status updated: Unavailable from ${formatTime12h(unavailableFrom)} to ${formatTime12h(unavailableTo)}.`
+      successMsg
     );
+  };
+
+  const handleRemoveUnavailability = async (item) => {
+    setStatusError("");
+    const key = item._id || `${item.date}-${item.from}-${item.to}`;
+    try {
+      setRemovingUnavailId(key);
+      const token = localStorage.getItem("token");
+      const res = item._id
+        ? await axios.delete(`${BACKEND_URL}/auth/doctor-status/unavailability/${item._id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+        : await axios.put(
+            `${BACKEND_URL}/auth/doctor-status`,
+            { status: "free" },
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+      const normalized = normalizeDoctorStatusInfo(res.data);
+      if (onDoctorStatusChange) {
+        onDoctorStatusChange(normalized);
+      }
+      if (onNotify) {
+        onNotify(
+          `Removed unavailability on ${formatDateKeyDisplay(item.date)} (${formatTime12h(
+            item.from
+          )} – ${formatTime12h(item.to)}).`,
+          "success"
+        );
+      }
+    } catch (err) {
+      const msg = err.response?.data?.message || "Failed to remove unavailability";
+      setStatusError(msg);
+      if (onNotify) onNotify(msg, "error");
+    } finally {
+      setRemovingUnavailId(null);
+    }
   };
 
   const getExactBusyCountdown = () => {
@@ -348,7 +428,9 @@ function DoctorPanel({
     );
 
   const clinicOpen = isClinicOpen(nowMs);
+  const todayDateKey = getTodayIstDateKey(nowMs);
   const effectiveBannerStatus = getEffectiveDoctorStatus(statusInfo, nowMs);
+  const upcomingUnavailabilities = getUpcomingUnavailabilities(statusInfo, nowMs);
   const exactCountdown = getExactBusyCountdown();
   const emergencyElapsedClock = getEmergencyElapsedClock();
   const steppedEmergencyMinutes = statusInfo.emergencyActive
@@ -505,6 +587,20 @@ function DoctorPanel({
             onSubmit={handleConfirmUnavailable}
           >
             <div className="status-config-fields">
+              <label className="status-config-label status-config-date-label">
+                <span className="form-field-label">Unavailable Date</span>
+                <input
+                  type="date"
+                  value={unavailableDate}
+                  min={todayDateKey}
+                  onChange={(e) => {
+                    setUnavailableDate(e.target.value);
+                    setStatusError("");
+                  }}
+                  disabled={updatingStatus !== null}
+                  required
+                />
+              </label>
               <div className="status-config-label">
                 <span className="form-field-label">Unavailable From</span>
                 <SimpleTimePicker
@@ -531,27 +627,89 @@ function DoctorPanel({
                   disabled={updatingStatus !== null}
                 />
               </div>
-              <button
-                type="submit"
-                className="btn btn-danger btn-sm status-config-submit"
-                disabled={updatingStatus !== null}
-              >
-                {updatingStatus === "unavailable" ? (
-                  <>
-                    <span className="nit-spinner" />
-                    Saving...
-                  </>
-                ) : statusInfo.status === "unavailable" ? (
-                  "Update Unavailability"
-                ) : (
-                  "Mark as Unavailable"
-                )}
-              </button>
+              <div className="status-config-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm status-config-submit"
+                  onClick={() => {
+                    setUnavailableFrom("09:00");
+                    setUnavailableTo("13:00");
+                    setStatusError("");
+                  }}
+                  disabled={updatingStatus !== null}
+                >
+                  Full OPD Day (9 AM – 1 PM)
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-danger btn-sm status-config-submit"
+                  disabled={updatingStatus !== null}
+                >
+                  {updatingStatus === "unavailable" ? (
+                    <>
+                      <span className="nit-spinner" />
+                      Saving...
+                    </>
+                  ) : unavailableDate > todayDateKey ? (
+                    "Schedule Unavailability"
+                  ) : statusInfo.status === "unavailable" ? (
+                    "Update Today's Unavailability"
+                  ) : (
+                    "Mark Unavailable Today"
+                  )}
+                </button>
+              </div>
             </div>
+            {unavailableDate &&
+              new Date(`${unavailableDate}T12:00:00+05:30`).getUTCDay() === 0 && (
+                <p className="status-config-hint status-config-sunday-note">
+                  Note: Dental OPD is already closed on Sundays.
+                </p>
+              )}
             <p className="status-config-hint">
-              This unavailability time interval will be displayed live on the patient portal.
+              Patients will not be able to book appointments during your scheduled unavailability
+              interval on today or upcoming dates.
             </p>
           </form>
+        )}
+
+        {upcomingUnavailabilities.length > 0 && (
+          <div className="scheduled-unavailabilities-box">
+            <div className="scheduled-unavailabilities-title">
+              Scheduled Unavailabilities (Patients Cannot Book During These Timings)
+            </div>
+            <div className="scheduled-unavailabilities-list">
+              {upcomingUnavailabilities.map((item) => {
+                const key = item._id || `${item.date}-${item.from}-${item.to}`;
+                const isRemoving = removingUnavailId === key;
+                const isToday = item.date === todayDateKey;
+                const isFullOpd =
+                  time24ToMinutes(item.from) <= 9 * 60 &&
+                  time24ToMinutes(item.to) >= 13 * 60;
+                return (
+                  <div key={key} className="scheduled-unavailability-item">
+                    <div className="scheduled-unavailability-info">
+                      <span className={`scheduled-unavail-date${isToday ? " is-today" : ""}`}>
+                        {isToday ? "Today" : formatDateKeyDisplay(item.date)}
+                      </span>
+                      <span className="scheduled-unavail-time">
+                        {formatTime12h(item.from)} – {formatTime12h(item.to)}
+                        {isFullOpd && " (Full OPD Day)"}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={isRemoving || updatingStatus !== null}
+                      onClick={() => handleRemoveUnavailability(item)}
+                    >
+                      {isRemoving ? <span className="nit-spinner dark" /> : "Remove"}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         )}
 
         {statusError && <p className="error-msg">{statusError}</p>}
@@ -630,7 +788,12 @@ function DoctorPanel({
       {/* Appointment List */}
       <div className="card">
         <h2>All Appointments</h2>
-        {sortedAppointments.length === 0 ? (
+        {initialLoading ? (
+          <div className="nit-loading-state">
+            <span className="nit-spinner-lg" />
+            <span>Loading appointments...</span>
+          </div>
+        ) : sortedAppointments.length === 0 ? (
           <p className="empty-msg">No appointments yet.</p>
         ) : (
           <div className="appointment-list">

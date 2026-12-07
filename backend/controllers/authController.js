@@ -1,6 +1,15 @@
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { patientmodel } from "../models/patientmodel.js";
+import { getIstDateKey } from "../utils/emergencySchedule.js";
+import {
+  TIME_24H_REGEX,
+  addUnavailabilityInterval,
+  getIstMinutesOfDay,
+  isValidDateKey,
+  normalizeAndPruneUnavailabilities,
+  toMinutesOfDay,
+} from "../utils/doctorUnavailability.js";
 
 /**
  * Parses a date of birth from DDMMYYYY (or DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD)
@@ -367,33 +376,59 @@ export const updateMe = async (req, res) => {
 };
 
 const ALLOWED_BUSY_MINUTES = [40, 35, 30, 25, 20, 15, 10];
-const TIME_24H_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
-const toMinutesOfDay = (hhmm) => {
-  const [h, m] = hhmm.split(":").map(Number);
-  return h * 60 + m;
+const isTodayStatusUnavailableValid = (doctor, nowMs = Date.now()) => {
+  if (doctor?.doctorStatus !== "unavailable") return false;
+  const todayKey = getIstDateKey(nowMs);
+  if (doctor.doctorUnavailableDate) {
+    if (doctor.doctorUnavailableDate !== todayKey) return false;
+    const toMin = toMinutesOfDay(doctor.doctorUnavailableTo);
+    if (toMin !== null && toMin <= getIstMinutesOfDay(nowMs)) return false;
+  }
+  return true;
 };
 
-export const formatDoctorStatus = (doctor) => ({
-  status: doctor?.doctorStatus || "free",
-  busyMinutes: doctor?.doctorStatus === "busy" ? doctor?.doctorBusyMinutes ?? null : null,
-  busyUntil:
-    doctor?.doctorStatus === "busy" && doctor?.doctorBusyUntil
-      ? doctor.doctorBusyUntil.toISOString()
+export const formatDoctorStatus = (doctor, nowMs = Date.now()) => {
+  const rawStatus = doctor?.doctorStatus || "free";
+  const effectiveRawStatus =
+    rawStatus === "unavailable" && !isTodayStatusUnavailableValid(doctor, nowMs)
+      ? "free"
+      : rawStatus;
+
+  return {
+    status: effectiveRawStatus,
+    busyMinutes:
+      effectiveRawStatus === "busy" ? doctor?.doctorBusyMinutes ?? null : null,
+    busyUntil:
+      effectiveRawStatus === "busy" && doctor?.doctorBusyUntil
+        ? doctor.doctorBusyUntil.toISOString()
+        : null,
+    unavailableDate:
+      effectiveRawStatus === "unavailable"
+        ? doctor?.doctorUnavailableDate ?? null
+        : null,
+    unavailableFrom:
+      effectiveRawStatus === "unavailable"
+        ? doctor?.doctorUnavailableFrom ?? null
+        : null,
+    unavailableTo:
+      effectiveRawStatus === "unavailable"
+        ? doctor?.doctorUnavailableTo ?? null
+        : null,
+    unavailabilities: normalizeAndPruneUnavailabilities(
+      doctor?.doctorUnavailabilities || [],
+      nowMs
+    ),
+    emergencyActive: Boolean(doctor?.emergencyActive),
+    emergencyStartedAt:
+      doctor?.emergencyActive && doctor?.emergencyStartedAt
+        ? doctor.emergencyStartedAt.toISOString()
+        : null,
+    emergencyEndedAt: doctor?.emergencyEndedAt
+      ? doctor.emergencyEndedAt.toISOString()
       : null,
-  unavailableFrom:
-    doctor?.doctorStatus === "unavailable" ? doctor?.doctorUnavailableFrom ?? null : null,
-  unavailableTo:
-    doctor?.doctorStatus === "unavailable" ? doctor?.doctorUnavailableTo ?? null : null,
-  emergencyActive: Boolean(doctor?.emergencyActive),
-  emergencyStartedAt:
-    doctor?.emergencyActive && doctor?.emergencyStartedAt
-      ? doctor.emergencyStartedAt.toISOString()
-      : null,
-  emergencyEndedAt: doctor?.emergencyEndedAt
-    ? doctor.emergencyEndedAt.toISOString()
-    : null,
-});
+  };
+};
 
 export const getDoctorStatus = async (req, res) => {
   try {
@@ -410,7 +445,7 @@ export const updateDoctorStatus = async (req, res) => {
       return res.status(403).json({ message: "Only doctors can update status" });
     }
 
-    const { status, busyMinutes, unavailableFrom, unavailableTo } = req.body;
+    const { status, busyMinutes, unavailableDate, unavailableFrom, unavailableTo } = req.body;
     const validStatuses = ["free", "busy", "unavailable"];
     if (!validStatuses.includes(status)) {
       return res.status(400).json({
@@ -418,13 +453,50 @@ export const updateDoctorStatus = async (req, res) => {
       });
     }
 
-    const updateFields = {
-      doctorStatus: status,
-      doctorBusyMinutes: null,
-      doctorBusyUntil: null,
-      doctorUnavailableFrom: null,
-      doctorUnavailableTo: null,
-    };
+    const currentDoctor = await patientmodel.findById(req.user.id);
+    if (!currentDoctor) {
+      return res.status(404).json({ message: "Doctor not found" });
+    }
+
+    const nowMs = Date.now();
+    const todayKey = getIstDateKey(nowMs);
+    const nowMin = getIstMinutesOfDay(nowMs);
+    const currentPrunedUnavailabilities = normalizeAndPruneUnavailabilities(
+      currentDoctor.doctorUnavailabilities || [],
+      nowMs
+    );
+
+    const updateFields = {};
+
+    if (status === "free") {
+      const legacyDate = currentDoctor.doctorUnavailableDate || todayKey;
+      const filteredUnavailabilities = currentPrunedUnavailabilities.filter((item) => {
+        if (
+          currentDoctor.doctorStatus === "unavailable" &&
+          item.date === legacyDate &&
+          item.from === currentDoctor.doctorUnavailableFrom &&
+          item.to === currentDoctor.doctorUnavailableTo
+        ) {
+          return false;
+        }
+        if (item.date === todayKey) {
+          const fromMin = toMinutesOfDay(item.from);
+          const toMin = toMinutesOfDay(item.to);
+          if (fromMin !== null && toMin !== null && fromMin <= nowMin && nowMin < toMin) {
+            return false;
+          }
+        }
+        return true;
+      });
+
+      updateFields.doctorStatus = "free";
+      updateFields.doctorBusyMinutes = null;
+      updateFields.doctorBusyUntil = null;
+      updateFields.doctorUnavailableDate = null;
+      updateFields.doctorUnavailableFrom = null;
+      updateFields.doctorUnavailableTo = null;
+      updateFields.doctorUnavailabilities = filteredUnavailabilities;
+    }
 
     if (status === "busy") {
       const parsedMinutes = Number(busyMinutes);
@@ -433,11 +505,42 @@ export const updateDoctorStatus = async (req, res) => {
           message: "Please select a busy duration between 10 and 40 minutes (in 5-minute intervals)",
         });
       }
+      const filteredUnavailabilities = currentPrunedUnavailabilities.filter((item) => {
+        if (item.date === todayKey) {
+          const fromMin = toMinutesOfDay(item.from);
+          const toMin = toMinutesOfDay(item.to);
+          if (fromMin !== null && toMin !== null && fromMin <= nowMin && nowMin < toMin) {
+            return false;
+          }
+        }
+        return true;
+      });
+      updateFields.doctorStatus = "busy";
       updateFields.doctorBusyMinutes = parsedMinutes;
-      updateFields.doctorBusyUntil = new Date(Date.now() + parsedMinutes * 60 * 1000);
+      updateFields.doctorBusyUntil = new Date(nowMs + parsedMinutes * 60 * 1000);
+      updateFields.doctorUnavailableDate = null;
+      updateFields.doctorUnavailableFrom = null;
+      updateFields.doctorUnavailableTo = null;
+      updateFields.doctorUnavailabilities = filteredUnavailabilities;
     }
 
     if (status === "unavailable") {
+      const targetDate =
+        typeof unavailableDate === "string" && unavailableDate.trim()
+          ? unavailableDate.trim()
+          : todayKey;
+
+      if (!isValidDateKey(targetDate)) {
+        return res.status(400).json({
+          message: "Please select a valid unavailability date",
+        });
+      }
+      if (targetDate < todayKey) {
+        return res.status(400).json({
+          message: "Unavailability date cannot be in the past",
+        });
+      }
+
       const fromStr = typeof unavailableFrom === "string" ? unavailableFrom.trim() : "";
       const toStr = typeof unavailableTo === "string" ? unavailableTo.trim() : "";
       if (!TIME_24H_REGEX.test(fromStr) || !TIME_24H_REGEX.test(toStr)) {
@@ -450,8 +553,36 @@ export const updateDoctorStatus = async (req, res) => {
           message: "Unavailability end time must be after start time",
         });
       }
-      updateFields.doctorUnavailableFrom = fromStr;
-      updateFields.doctorUnavailableTo = toStr;
+      if (targetDate === todayKey && toMinutesOfDay(toStr) <= nowMin) {
+        return res.status(400).json({
+          message:
+            "Unavailability end time for today has already passed. Please choose a future time or an upcoming date.",
+        });
+      }
+
+      const nextUnavailabilities = addUnavailabilityInterval(
+        currentPrunedUnavailabilities,
+        { date: targetDate, from: fromStr, to: toStr },
+        nowMs
+      );
+      updateFields.doctorUnavailabilities = nextUnavailabilities;
+
+      if (targetDate === todayKey) {
+        updateFields.doctorStatus = "unavailable";
+        updateFields.doctorBusyMinutes = null;
+        updateFields.doctorBusyUntil = null;
+        updateFields.doctorUnavailableDate = targetDate;
+        updateFields.doctorUnavailableFrom = fromStr;
+        updateFields.doctorUnavailableTo = toStr;
+      } else if (
+        currentDoctor.doctorStatus === "unavailable" &&
+        !isTodayStatusUnavailableValid(currentDoctor, nowMs)
+      ) {
+        updateFields.doctorStatus = "free";
+        updateFields.doctorUnavailableDate = null;
+        updateFields.doctorUnavailableFrom = null;
+        updateFields.doctorUnavailableTo = null;
+      }
     }
 
     const updated = await patientmodel.findByIdAndUpdate(
@@ -464,7 +595,69 @@ export const updateDoctorStatus = async (req, res) => {
       return res.status(404).json({ message: "Doctor not found" });
     }
 
-    const statusPayload = formatDoctorStatus(updated);
+    const statusPayload = formatDoctorStatus(updated, nowMs);
+    const io = req.app.get("io");
+    if (io) {
+      io.emit("doctorStatusChanged", statusPayload);
+    }
+
+    res.json(statusPayload);
+  } catch (error) {
+    res.status(500).json({ message: error.message || "Server error" });
+  }
+};
+
+export const removeDoctorUnavailability = async (req, res) => {
+  try {
+    if (req.user.role !== "doctor") {
+      return res.status(403).json({ message: "Only doctors can update status" });
+    }
+
+    const { id } = req.params;
+    const doctor = await patientmodel.findById(req.user.id);
+    if (!doctor) {
+      return res.status(404).json({ message: "Doctor not found" });
+    }
+
+    const list = Array.isArray(doctor.doctorUnavailabilities)
+      ? doctor.doctorUnavailabilities
+      : [];
+    const target = list.find((entry) => String(entry._id) === String(id));
+    if (!target) {
+      return res.status(404).json({ message: "Scheduled unavailability not found" });
+    }
+
+    const nowMs = Date.now();
+    const todayKey = getIstDateKey(nowMs);
+    const remaining = normalizeAndPruneUnavailabilities(
+      list.filter((entry) => String(entry._id) !== String(id)),
+      nowMs
+    );
+
+    const updateFields = {
+      doctorUnavailabilities: remaining,
+    };
+
+    const activeDate = doctor.doctorUnavailableDate || todayKey;
+    if (
+      doctor.doctorStatus === "unavailable" &&
+      activeDate === target.date &&
+      doctor.doctorUnavailableFrom === target.from &&
+      doctor.doctorUnavailableTo === target.to
+    ) {
+      updateFields.doctorStatus = "free";
+      updateFields.doctorUnavailableDate = null;
+      updateFields.doctorUnavailableFrom = null;
+      updateFields.doctorUnavailableTo = null;
+    }
+
+    const updated = await patientmodel.findByIdAndUpdate(
+      req.user.id,
+      updateFields,
+      { new: true }
+    );
+
+    const statusPayload = formatDoctorStatus(updated, nowMs);
     const io = req.app.get("io");
     if (io) {
       io.emit("doctorStatusChanged", statusPayload);

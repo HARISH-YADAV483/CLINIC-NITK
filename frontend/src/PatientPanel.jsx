@@ -5,11 +5,17 @@ import { isValidDobDdmmyyyy, formatDobDisplay, formatDobInput } from "./utils/do
 import { GENDER_OPTIONS, formatGenderDisplay } from "./utils/gender";
 import { DISEASE_OPTIONS, resolveDiseaseValue } from "./utils/disease";
 import {
+  findOverlappingUnavailability,
+  formatDateKeyDisplay,
   formatDoctorStatusBannerText,
   formatTime12h,
   getEffectiveDoctorStatus,
   getEstimatedBusyTimeText,
+  getTodayIstDateKey,
+  getUnavailabilitiesForDate,
+  getUpcomingUnavailabilities,
   isClinicOpen,
+  isDateFullyUnavailable,
   normalizeDoctorStatusInfo,
 } from "./utils/doctorStatus";
 import { computeEmergencySchedule } from "./utils/emergencySchedule";
@@ -374,17 +380,38 @@ function PatientPanel({
   const effectiveDuration = isOngoingTreatment
     ? selectedDuration
     : DEFAULT_APPOINTMENT_DURATION;
+  const unavailableOnDate = getUnavailabilitiesForDate(
+    doctorStatusInfo,
+    selectedDate,
+    currentTime
+  );
+  const upcomingUnavailabilities = getUpcomingUnavailabilities(
+    doctorStatusInfo,
+    currentTime
+  );
+  const todayDateKey = getTodayIstDateKey(currentTime);
   const latestStartMinutes = getLatestStartMinutes(effectiveDuration);
   const maxStartTime24 = formatMinutesToTime24(latestStartMinutes);
   const quickTimeSlots = OPD_QUICK_TIME_SLOTS.map((slot) => {
     const [h, m] = slot.split(":").map(Number);
+    const slotStartMin = h * 60 + m;
+    const overlapsUnavail = Boolean(
+      selectedDate &&
+        findOverlappingUnavailability(
+          doctorStatusInfo,
+          selectedDate,
+          slotStartMin,
+          slotStartMin + effectiveDuration,
+          currentTime
+        )
+    );
     return {
       value: slot,
-      disabled: h * 60 + m > latestStartMinutes,
+      disabled: slotStartMin > latestStartMinutes || overlapsUnavail,
     };
   });
 
-  // Check if chosen date/time is within clinic hours (Mon–Sat, 9:00 AM – 1:00 PM) and does not overlap booked slots
+  // Check if chosen date/time is within clinic hours (Mon–Sat, 9:00 AM – 1:00 PM) and does not overlap booked slots or doctor unavailability
   const getTimeValidationError = () => {
     if (!selectedDate) return "";
     const [year, month, day] = selectedDate.split("-").map(Number);
@@ -405,6 +432,13 @@ function PatientPanel({
       }
     }
 
+    if (isDateFullyUnavailable(doctorStatusInfo, selectedDate, effectiveDuration, currentTime)) {
+      const intervalsText = unavailableOnDate
+        .map((u) => `${formatTime12h(u.from)} – ${formatTime12h(u.to)}`)
+        .join(", ");
+      return `Doctor is unavailable on this date (${intervalsText}). Please select another date.`;
+    }
+
     if (!selectedTime) return "";
     const [hour, minute] = selectedTime.split(":").map(Number);
     const startMinutes = hour * 60 + minute;
@@ -421,6 +455,19 @@ function PatientPanel({
 
     if (chosenStart.getTime() < currentTime) {
       return "This time slot has already passed. Please select a future date or time.";
+    }
+
+    const unavailConflict = findOverlappingUnavailability(
+      doctorStatusInfo,
+      selectedDate,
+      startMinutes,
+      endMinutes,
+      currentTime
+    );
+    if (unavailConflict) {
+      return `Doctor is unavailable from ${formatTime12h(
+        unavailConflict.from
+      )} to ${formatTime12h(unavailConflict.to)} on this date. Please choose a different time or date.`;
     }
 
     const conflict = bookedOnDate.find((apt) => {
@@ -947,6 +994,28 @@ function PatientPanel({
         )}
       </div>
 
+      {upcomingUnavailabilities.length > 0 && (
+        <div className="upcoming-unavailability-banner" role="note">
+          <div className="upcoming-unavailability-title">
+            Upcoming Doctor Unavailability (Appointments cannot be booked during these timings):
+          </div>
+          <div className="upcoming-unavailability-chips">
+            {upcomingUnavailabilities.map((item) => {
+              const isToday = item.date === todayDateKey;
+              return (
+                <span
+                  key={item._id || `${item.date}-${item.from}-${item.to}`}
+                  className="upcoming-unavailability-chip"
+                >
+                  <strong>{isToday ? "Today" : formatDateKeyDisplay(item.date)}:</strong>{" "}
+                  {formatTime12h(item.from)} – {formatTime12h(item.to)}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Emergency Shift Notification Banner — shown ONLY to affected patients */}
       {loggedIn &&
         emergencyShiftedAppointments.map((apt) => (
@@ -1173,6 +1242,14 @@ function PatientPanel({
                 </div>
               ) : null;
             })()}
+            {unavailableOnDate.length > 0 && (
+              <div className="unavailable-slots-note">
+                <strong>Doctor unavailable on this date:</strong>{" "}
+                {unavailableOnDate
+                  .map((u) => `${formatTime12h(u.from)} – ${formatTime12h(u.to)}`)
+                  .join(", ")}
+              </div>
+            )}
             {bookedOnDate.length > 0 && (
               <div className="booked-slots-note">
                 <strong>Already booked on this date:</strong>{" "}
@@ -1510,6 +1587,14 @@ function PatientPanel({
                         disabled={isBooking}
                       />
                     </div>
+                    {unavailableOnDate.length > 0 && (
+                      <div className="unavailable-slots-note">
+                        <strong>Doctor unavailable on this date:</strong>{" "}
+                        {unavailableOnDate
+                          .map((u) => `${formatTime12h(u.from)} – ${formatTime12h(u.to)}`)
+                          .join(", ")}
+                      </div>
+                    )}
                     {bookedOnDate.length > 0 && (
                       <div className="booked-slots-note">
                         <strong>Already booked on this date:</strong>{" "}
@@ -1680,6 +1765,10 @@ function PatientPanel({
                 )}
               </div>
             </div>
+
+            {!isEditingTimings && timeValidationError && (
+              <p className="error-msg">{timeValidationError}</p>
+            )}
 
             {formError && (
               <div className="booking-error-row">

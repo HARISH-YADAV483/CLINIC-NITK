@@ -1110,6 +1110,93 @@ select:focus {
   flex: 1 1 245px;
 }
 
+.status-config-date-label {
+  min-width: 185px;
+  flex: 0 1 200px;
+}
+
+.status-config-date-label input[type="date"] {
+  height: 40px;
+  padding: 6px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  background: #ffffff;
+  color: #1e293b;
+}
+
+.status-config-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.status-config-sunday-note {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.scheduled-unavailabilities-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  border: 1px solid #fecaca;
+  background: #fff5f5;
+}
+
+.scheduled-unavailabilities-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #991b1b;
+  margin-bottom: 10px;
+}
+
+.scheduled-unavailabilities-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scheduled-unavailability-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid #fecaca;
+}
+
+.scheduled-unavailability-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.scheduled-unavail-date {
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.scheduled-unavail-date.is-today {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.scheduled-unavail-time {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #334155;
+}
+
 .status-config-submit {
   height: 40px;
   padding: 0 16px;
@@ -1268,6 +1355,49 @@ select:focus {
   padding: 10px 12px;
   border-radius: 4px;
   font-size: 0.85rem;
+}
+
+.unavailable-slots-note {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  padding: 10px 12px;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  margin-bottom: 10px;
+}
+
+.upcoming-unavailability-banner {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  padding: 12px 16px;
+  border-radius: 4px;
+  margin-bottom: 20px;
+  font-size: 0.88rem;
+}
+
+.upcoming-unavailability-title {
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.upcoming-unavailability-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.upcoming-unavailability-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #fca5a5;
+  color: #7f1d1d;
+  font-size: 0.83rem;
 }
 
 .arrival-prompt-banner {

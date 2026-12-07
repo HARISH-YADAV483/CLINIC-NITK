@@ -4,6 +4,11 @@ import { appoitmentmodel } from "../models/appoitments.js";
 import { patientmodel } from "../models/patientmodel.js";
 import { formatDoctorStatus } from "./authController.js";
 import { computeEmergencySchedule, getIstDateKey } from "../utils/emergencySchedule.js";
+import {
+  findDoctorUnavailabilityConflict,
+  formatDateKeyDisplay,
+  formatTime12h,
+} from "../utils/doctorUnavailability.js";
 
 const PATIENT_PUBLIC_FIELDS = "patientname gender contact dob rollnumber";
 const MAX_DISEASE_LENGTH = 200;
@@ -30,7 +35,9 @@ const stripDiseaseForBroadcast = (apt) => {
 const getDoctorEmergencyState = async () =>
   patientmodel
     .findOne({ role: "doctor" })
-    .select("emergencyActive emergencyStartedAt emergencyEndedAt");
+    .select(
+      "emergencyActive emergencyStartedAt emergencyEndedAt doctorStatus doctorUnavailableDate doctorUnavailableFrom doctorUnavailableTo doctorUnavailabilities"
+    );
 
 // Auto-expire past appointments that are neither completed nor cancelled
 export const expirePastAppointments = async (io = null) => {
@@ -280,6 +287,23 @@ export const createAppointment = async (req, res) => {
     }
 
     const doctor = await getDoctorEmergencyState();
+
+    const unavailConflict = findDoctorUnavailabilityConflict(
+      doctor,
+      start,
+      effectiveDuration,
+      now.getTime()
+    );
+    if (unavailConflict) {
+      return res.status(409).json({
+        message: `Doctor is unavailable on ${formatDateKeyDisplay(
+          unavailConflict.date
+        )} from ${formatTime12h(unavailConflict.from)} to ${formatTime12h(
+          unavailConflict.to
+        )}. Please choose a different time or date.`,
+      });
+    }
+
     if (
       doctor?.emergencyActive &&
       doctor?.emergencyStartedAt &&

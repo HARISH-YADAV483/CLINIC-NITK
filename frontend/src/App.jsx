@@ -67,6 +67,7 @@ function App() {
   const [error, setError] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
+  const [appointmentsLoading, setAppointmentsLoading] = useState(false);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
   const [appointments, setAppointments] = useState([]);
@@ -87,6 +88,7 @@ function App() {
     contact: null,
   });
   const expirySyncedIdsRef = useRef(new Set());
+  const appointmentsRequestIdRef = useRef(0);
 
   useEffect(() => {
     authStateRef.current = {
@@ -115,16 +117,22 @@ function App() {
   }, []);
 
   const fetchAppointments = useCallback(async () => {
+    const requestId = ++appointmentsRequestIdRef.current;
     try {
       const token = localStorage.getItem("token");
       const res = await axios.get(`${BACKEND_URL}/appointments`, {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
+      if (requestId !== appointmentsRequestIdRef.current) return;
       setAppointments(res.data);
     } catch (err) {
+      if (requestId !== appointmentsRequestIdRef.current) return;
       console.error("Failed to fetch appointments", err);
     } finally {
-      setInitialLoading(false);
+      if (requestId === appointmentsRequestIdRef.current) {
+        setInitialLoading(false);
+        setAppointmentsLoading(false);
+      }
     }
   }, []);
 
@@ -403,6 +411,7 @@ function App() {
       });
       if (res.data.role === "doctor") {
         setIsDoctor(true);
+        setAppointmentsLoading(true);
       }
       setLoggedIn(true);
       setShowLoginPage(false);
@@ -477,6 +486,9 @@ function App() {
       rollnumber: authData.rollnumber,
     });
     setIsDoctor(authData.role === "doctor");
+    if (authData.role === "doctor") {
+      setAppointmentsLoading(true);
+    }
     setLoggedIn(true);
   };
 
@@ -491,6 +503,7 @@ function App() {
     expirySyncedIdsRef.current.clear();
     setLogoutCount((c) => c + 1);
     setIsDoctor(false);
+    setAppointmentsLoading(false);
     setUsername("");
     setGender("");
     setContact("");
@@ -840,6 +853,7 @@ function App() {
                   <DoctorPanel
                     appointments={appointments}
                     doctorStatus={doctorStatus}
+                    initialLoading={initialLoading || appointmentsLoading}
                     onDoctorStatusChange={setDoctorStatus}
                     onAppointmentAdded={fetchAppointments}
                     onNotify={showToast}

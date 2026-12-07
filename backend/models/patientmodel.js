@@ -50,6 +50,10 @@ const patientschema = new mongoose.Schema({
     type: Date,
     default: null,
   },
+  doctorUnavailableDate: {
+    type: String,
+    default: null,
+  },
   doctorUnavailableFrom: {
     type: String,
     default: null,
@@ -57,6 +61,25 @@ const patientschema = new mongoose.Schema({
   doctorUnavailableTo: {
     type: String,
     default: null,
+  },
+  doctorUnavailabilities: {
+    type: [
+      {
+        date: {
+          type: String,
+          required: true,
+        },
+        from: {
+          type: String,
+          required: true,
+        },
+        to: {
+          type: String,
+          required: true,
+        },
+      },
+    ],
+    default: [],
   },
   emergencyActive: {
     type: Boolean,

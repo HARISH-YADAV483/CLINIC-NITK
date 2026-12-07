@@ -7,6 +7,7 @@ import {
   updateMe,
   getDoctorStatus,
   updateDoctorStatus,
+  removeDoctorUnavailability,
 } from "../controllers/authController.js";
 import { verifyToken } from "../middleware/auth.js";
 
@@ -19,5 +20,6 @@ router.get("/me", verifyToken, getMe);
 router.patch("/me", verifyToken, updateMe);
 router.get("/doctor-status", getDoctorStatus);
 router.put("/doctor-status", verifyToken, updateDoctorStatus);
+router.delete("/doctor-status/unavailability/:id", verifyToken, removeDoctorUnavailability);
 
 export default router;
