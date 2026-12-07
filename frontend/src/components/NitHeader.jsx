@@ -186,10 +186,13 @@ export function NitFooter() {
       <div className="nit-container nit-footer-inner">
         <div>
           <strong>Institute Health Centre, NIT Kurukshetra</strong> — Kurukshetra-136119, Haryana
+          <br />
+           <strong>For Technical Support </strong> - +91 8396029503
         </div>
+        
         <div className="nit-footer-links">
-          {/* <span>Dental OPD: Dr. Richa Passi</span> */}
-          <span>•</span>
+         
+        
           <span>Helpline: +91 94678-44800</span>
           <span>•</span>
           <span>registrar@nitkkr.ac.in</span>
